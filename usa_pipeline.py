@@ -34,7 +34,7 @@ from youtube_uploader import upload_usa_short
 
 
 def run_usa_pipeline(
-    lang: str = "hi",
+    lang: str = "en",
     niche: str | None = None,
     keep_work: bool = False,
     out_mp4: Path | None = None,
@@ -178,7 +178,7 @@ def run_usa_batch(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="USA-Automation 3-Min Satisfying Story Shorts Generator")
-    parser.add_argument("--lang", choices=["hi", "en"], default="hi", help="'hi' for Hindi voice, 'en' for USA English")
+    parser.add_argument("--lang", choices=["hi", "en"], default="en", help="'en' for USA English (default), 'hi' for Hindi voice")
     parser.add_argument("--count", type=int, default=1, help="Number of distinct videos to generate in one trigger (e.g. 2 for AM+PM)")
     parser.add_argument("--privacy", choices=["none", "scheduled", "public", "unlisted", "private"], default="none", help="YouTube upload privacy mode")
     parser.add_argument("--niche", type=str, default=None, help="Optional topic niche override")
