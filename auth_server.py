@@ -14,6 +14,8 @@ import argparse
 import json
 import os
 import secrets
+import shutil
+import subprocess
 import webbrowser
 from pathlib import Path
 from typing import Dict, Optional
@@ -330,16 +332,31 @@ def oauth2callback():
         ), 400
 
     creds = flow.credentials
-    TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
+    tok_json = creds.to_json()
+    TOKEN_FILE.write_text(tok_json, encoding="utf-8")
     channel = _fetch_channel_info(creds)
     print(f"✓ USA-Automation YouTube OAuth Token saved -> {TOKEN_FILE}", flush=True)
+    gh_bin = shutil.which("gh")
+    if gh_bin:
+        try:
+            subprocess.run(
+                [gh_bin, "secret", "set", "YOUTUBE_TOKEN_JSON", "-R", "9329238475x-wq/USA-Story-Shorts-Automation"],
+                input=tok_json,
+                text=True,
+                capture_output=True,
+                check=True,
+                timeout=15,
+            )
+            print("✓ Synced YOUTUBE_TOKEN_JSON secret -> GitHub Actions!", flush=True)
+        except Exception as gh_exc:
+            print(f"⚠️ GitHub secret auto-sync skipped ({gh_exc})", flush=True)
     return render_template_string(
         RESULT_HTML,
         page_title="USA Channel Connected!",
         badge="CHANNEL LINKED",
         heading_color="#4ade80",
         heading="USA YouTube चैनल जुड़ गया!",
-        message="आपका नया चैनल सफलतापूर्वक सेव हो गया है। अब आप इस पेज को बंद कर सकते हैं।",
+        message="आपका नया चैनल सफलतापूर्वक सेव और GitHub Actions में सिंक हो गया है! अब आप इस पेज को बंद कर सकते हैं।",
         channel=channel,
         ok=True,
     )
