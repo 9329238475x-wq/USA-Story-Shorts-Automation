@@ -58,20 +58,28 @@ function renderControlRoomHTML() {
       const btns = Array.from(document.querySelectorAll(".btn"));
       btns.forEach(b => b.disabled = true);
       box.style.color = "#fde047";
-      box.innerHTML = "⏳ " + label + " के लिए Kaggle क्लाउड को ट्रिगर भेजा जा रहा है...";
+      box.textContent = "⏳ " + label + " के लिए Kaggle क्लाउड को ट्रिगर भेजा जा रहा है...";
       try {
         const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
         const data = await res.json();
         if (res.ok && data.ok) {
           box.style.color = "#34d399";
-          box.innerHTML = "✅ सफल! GitHub Action + Kaggle CPU शुरू हो गया!<br><a href=\\"https://github.com/9329238475x-wq/USA-Story-Shorts-Automation/actions\\" target=\\"_blank\\" style=\\"color:#60a5fa;margin-top:4px;\\">👉 GitHub Actions लाइव स्टेटस देखें</a>";
+          box.replaceChildren();
+          box.append("✅ सफल! GitHub Action + Kaggle CPU शुरू हो गया!", document.createElement("br"));
+          const link = document.createElement("a");
+          link.href = "https://github.com/9329238475x-wq/USA-Story-Shorts-Automation/actions";
+          link.target = "_blank";
+          link.style.color = "#60a5fa";
+          link.style.marginTop = "4px";
+          link.textContent = "👉 GitHub Actions लाइव स्टेटस देखें";
+          box.append(link);
         } else {
           box.style.color = "#f87171";
-          box.innerHTML = "❌ एरर: " + (data.error || "Unknown error");
+          box.textContent = "❌ एरर: " + (data.error || "Unknown error");
         }
       } catch (err) {
         box.style.color = "#f87171";
-        box.innerHTML = "❌ नेटवर्क एरर: " + err.message;
+        box.textContent = "❌ नेटवर्क एरर: " + err.message;
       } finally {
         setTimeout(() => btns.forEach(b => b.disabled = false), 4000);
       }
