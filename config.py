@@ -1,0 +1,210 @@
+"""Configuration for USA-Automation (3-Min Satisfying Story Shorts Pipeline)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from pathlib import Path
+from typing import Dict
+
+BASE_DIR = Path(__file__).resolve().parent
+CHANNELS_DIR = BASE_DIR / "channels"
+ASSETS_DIR = BASE_DIR / "assets"
+FONTS_DIR = ASSETS_DIR / "fonts"
+WORK_DIR = BASE_DIR / "work"
+OUT_DIR = BASE_DIR / "out"
+
+SATISFYING_CHANNELS_FILE = CHANNELS_DIR / "satisfying_channels.json"
+CLIP_HISTORY_FILE = CHANNELS_DIR / "clip_history.json"
+STORY_HISTORY_FILE = CHANNELS_DIR / "story_history.json"
+
+PEXELS_CONFIG_FILE = BASE_DIR / "pexels_config.json"
+PIXABAY_CONFIG_FILE = BASE_DIR / "pixabay_config.json"
+GEMINI_CONFIG_FILE = BASE_DIR / "gemini_config.json"
+PARENT_GEMINI_CONFIG_FILE = BASE_DIR.parent / "gemini_config.json"
+TOKEN_FILE = BASE_DIR / "token.json"
+
+GEMINI_VIDEO_MODEL = "gemini-3.8-flash"
+GEMINI_GENERATE_URL_TPL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+# Video rendering specs (matching 2:40-2:55 viral 3-minute 9:16 Shorts)
+OUT_W = 1080
+OUT_H = 1920
+FPS = 30
+MIN_SOURCE_CLIP_SEC = 5.0
+PREFERRED_CLIP_SEC = 30.0
+MAX_SOURCE_CLIP_SEC = 185.0
+CLIP_SPEED = 1.70
+ALLOW_API_CLIPS = False
+TARGET_MIN_SEC = 152.0
+TARGET_MAX_SEC = 176.0
+
+# Offline Kaggle OmniVoice & Wheels Configuration
+OMNIVOICE_DATASET_SLUG = "sonuji12345/tts-offline-models"
+OFFLINE_WHEELS_DATASET_SLUG = "sonuji12345/usa-automation-offline-wheels"
+OMNIVOICE_FAST_DIR = Path("/tmp/OmniVoice_fast")
+OMNIVOICE_CPU_NUM_STEP = max(8, int(os.environ.get("OMNIVOICE_STEPS") or "16"))
+OMNIVOICE_CPU_BATCH = max(1, int(os.environ.get("OMNIVOICE_CPU_BATCH") or "2"))
+OMNIVOICE_INSTRUCT: Dict[str, str] = {
+    "hi": "male, young adult, moderate pitch",
+    "en": "male, young adult, american accent, moderate pitch",
+}
+DEFAULT_TTS_BACKEND = os.environ.get("USA_TTS_BACKEND", "auto").strip().lower() or "auto"
+
+# Piper TTS & Whisper paths (local PC install + portable fallback)
+DEFAULT_PIPER_PYTHON = Path(r"C:\Video Edit\.venv\Scripts\python.exe")
+DEFAULT_PIPER_EXE = Path(r"C:\Video Edit\.venv\Scripts\piper.exe")
+LOCAL_VOICES_DIR = BASE_DIR / "voices"
+PC_VOICES_DIR = Path(r"C:\Video Edit\voices")
+
+VOICE_MODELS: Dict[str, str] = {
+    "hi": "hi_IN-rohan-medium.onnx",
+    "en": "en_US-lessac-medium.onnx",
+}
+
+
+def resolve_voices_dir() -> Path:
+    for d in (LOCAL_VOICES_DIR, PC_VOICES_DIR):
+        if d.exists():
+            return d
+    return PC_VOICES_DIR
+
+
+def resolve_piper_python() -> Path:
+    if DEFAULT_PIPER_PYTHON.exists():
+        return DEFAULT_PIPER_PYTHON
+    return Path(os.environ.get("PYTHON_EXECUTABLE") or shutil.which("python") or "python")
+
+
+def resolve_piper_exe() -> Path:
+    if DEFAULT_PIPER_EXE.exists():
+        return DEFAULT_PIPER_EXE
+    found = shutil.which("piper")
+    return Path(found) if found else DEFAULT_PIPER_EXE
+
+
+def resolve_omnivoice_model_dir() -> Path | None:
+    """Locate OmniVoice pretrained weights on local machine or mounted Kaggle datasets."""
+    env_dir = os.environ.get("OMNIVOICE_MODEL_DIR", "").strip()
+    candidates = [
+        Path(env_dir) if env_dir else None,
+        OMNIVOICE_FAST_DIR,
+        Path("/kaggle/input/tts-offline-models/pretrained_models/OmniVoice"),
+        Path("/kaggle/input/datasets/sonuji12345/tts-offline-models/pretrained_models/OmniVoice"),
+        Path("/kaggle/input/tts-offline-models/OmniVoice"),
+        BASE_DIR / "_kaggle_ref" / "pretrained_models" / "OmniVoice",
+    ]
+    for cand in candidates:
+        if cand and (cand / "model.safetensors").exists() and (cand / "config.json").exists():
+            return cand
+
+    kaggle_input = Path("/kaggle/input")
+    if kaggle_input.exists():
+        for root, _, files in os.walk(kaggle_input):
+            if "model.safetensors" in files and "config.json" in files and "omnivoice" in root.lower():
+                return Path(root)
+    return None
+
+
+def stage_omnivoice_fast_dir() -> Path | None:
+    """Copy OmniVoice weights once from slow Kaggle FUSE mount to local NVMe /tmp."""
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
+    model_dir = resolve_omnivoice_model_dir()
+    if model_dir is None:
+        return None
+
+    if str(model_dir).startswith("/kaggle/input"):
+        target = OMNIVOICE_FAST_DIR
+        target_weights = target / "model.safetensors"
+        if not (target_weights.exists() and target_weights.stat().st_size > 1024 * 1024):
+            if target.exists():
+                shutil.rmtree(target, ignore_errors=True)
+            shutil.copytree(model_dir, target)
+        tok_sub = target / "audio_tokenizer"
+        if not tok_sub.is_dir():
+            for root, dirs, _ in os.walk("/kaggle/input"):
+                if "audio_tokenizer" in dirs:
+                    shutil.copytree(Path(root) / "audio_tokenizer", tok_sub)
+                    break
+        os.environ["OMNIVOICE_MODEL_DIR"] = str(target)
+        return target
+
+    os.environ["OMNIVOICE_MODEL_DIR"] = str(model_dir)
+    return model_dir
+
+
+def resolve_font_path() -> Path:
+    candidates = [
+        FONTS_DIR / "Poppins-ExtraBold.ttf",
+        BASE_DIR.parent / "assets" / "fonts" / "Poppins-ExtraBold.ttf",
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        Path("C:/Windows/Fonts/arialbd.ttf"),
+    ]
+    for p in candidates:
+        if p.exists():
+            return p
+    raise FileNotFoundError("Missing Poppins-ExtraBold.ttf / DejaVuSans-Bold.ttf / arialbd.ttf")
+
+
+def _read_dotenv(path: Path) -> Dict[str, str]:
+    if not path.exists():
+        return {}
+    out: Dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        out[k.strip()] = v.strip().strip('"').strip("'")
+    return out
+
+
+def load_gemini_api_key() -> str:
+    for env_k in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        val = os.environ.get(env_k, "").strip()
+        if val and "REPLACE" not in val:
+            return val
+    for env_f in (BASE_DIR / ".env", BASE_DIR.parent / ".env"):
+        em = _read_dotenv(env_f)
+        for env_k in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+            val = str(em.get(env_k) or "").strip()
+            if val and "REPLACE" not in val:
+                return val
+    for cfg in (GEMINI_CONFIG_FILE, PARENT_GEMINI_CONFIG_FILE):
+        if cfg.exists():
+            data = json.loads(cfg.read_text(encoding="utf-8"))
+            for fk in ("api_key", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+                val = str(data.get(fk) or "").strip()
+                if val and "REPLACE" not in val:
+                    return val
+    raise RuntimeError("Missing GEMINI_API_KEY (set in USA-Automation/gemini_config.json or env).")
+
+
+def load_pexels_api_key() -> str:
+    val = os.environ.get("PEXELS_API_KEY", "").strip()
+    if val:
+        return val
+    em = _read_dotenv(BASE_DIR / ".env")
+    if em.get("PEXELS_API_KEY"):
+        return em["PEXELS_API_KEY"].strip()
+    if PEXELS_CONFIG_FILE.exists():
+        data = json.loads(PEXELS_CONFIG_FILE.read_text(encoding="utf-8"))
+        val = str(data.get("api_key") or data.get("PEXELS_API_KEY") or "").strip()
+        if val:
+            return val
+    return ""
+
+
+def load_pixabay_api_key() -> str:
+    val = os.environ.get("PIXABAY_API_KEY", "").strip()
+    if val:
+        return val
+    if PIXABAY_CONFIG_FILE.exists():
+        data = json.loads(PIXABAY_CONFIG_FILE.read_text(encoding="utf-8"))
+        val = str(data.get("api_key") or data.get("PIXABAY_API_KEY") or "").strip()
+        if val:
+            return val
+    return ""

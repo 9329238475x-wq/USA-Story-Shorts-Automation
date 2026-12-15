@@ -1,0 +1,22 @@
+# Secrets & configs (never commit)
+pexels_config.json
+pixabay_config.json
+gemini_config.json
+kaggle.json
+token*.json
+channel_info.json
+YT-API-KEY.json
+.env
+
+# Generated artifacts & caches
+out/
+work/
+sample_clips/
+voices/
+_offline_pkg/
+_kaggle_ref/
+__pycache__/
+*.pyc
+channels/clip_history.json
+channels/story_history.json
+.venv/

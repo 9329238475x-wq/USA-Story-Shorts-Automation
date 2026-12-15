@@ -1,0 +1,65 @@
+name: "USA Satisfying Story Shorts (Daily 2 Videos AM+PM)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      privacy:
+        description: "YouTube Upload Mode"
+        type: choice
+        required: true
+        default: "scheduled"
+        options:
+          - scheduled
+          - public
+          - unlisted
+          - private
+          - none
+      count:
+        description: "Videos generated & scheduled per single trigger"
+        type: string
+        required: true
+        default: "2"
+      lang:
+        description: "Story / Voice Language"
+        type: choice
+        required: true
+        default: "en"
+        options:
+          - en
+          - hi
+          - both
+      tts:
+        description: "TTS Engine"
+        type: choice
+        required: true
+        default: "omnivoice"
+        options:
+          - omnivoice
+          - auto
+
+jobs:
+  trigger-kaggle-usa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: "Checkout Repository"
+        uses: actions/checkout@v4
+
+      - name: "Set up Python 3.11"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: "Push & Start Kaggle CPU OmniVoice Pipeline"
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+        run: |
+          pip install -q kaggle six requests
+          PRIVACY="${{ inputs.privacy || 'scheduled' }}"
+          COUNT="${{ inputs.count || '2' }}"
+          LANG="${{ inputs.lang || 'en' }}"
+          TTS="${{ inputs.tts || 'omnivoice' }}"
+          python push_to_kaggle_usa.py --lang "$LANG" --count "$COUNT" --privacy "$PRIVACY" --tts "$TTS" --no-wait
