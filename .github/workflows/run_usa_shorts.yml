@@ -32,9 +32,9 @@ on:
         description: "TTS Engine"
         type: choice
         required: true
-        default: "omnivoice"
+        default: "piper"
         options:
-          - omnivoice
+          - piper
           - auto
 
 jobs:
@@ -64,5 +64,5 @@ jobs:
           PRIVACY="${{ inputs.privacy || 'scheduled' }}"
           COUNT="${{ inputs.count || '2' }}"
           LANG="${{ inputs.lang || 'en' }}"
-          TTS="${{ inputs.tts || 'omnivoice' }}"
+          TTS="${{ inputs.tts || 'piper' }}"
           python push_to_kaggle_usa.py --lang "$LANG" --count "$COUNT" --privacy "$PRIVACY" --tts "$TTS" --no-wait

@@ -149,7 +149,7 @@ def _build_notebook(runtime_env: Dict[str, str], app_bundle_b64: str) -> dict:
 
 def push_and_run_kaggle_usa(
     langs: List[str],
-    tts_backend: str = "omnivoice",
+    tts_backend: str = "piper",
     steps: int = OMNIVOICE_CPU_NUM_STEP,
     batch: int = OMNIVOICE_CPU_BATCH,
     count: int = 1,
@@ -194,7 +194,6 @@ def push_and_run_kaggle_usa(
                 "enable_internet": True,
                 "keywords": [],
                 "dataset_sources": [
-                    OMNIVOICE_DATASET_SLUG,
                     OFFLINE_WHEELS_DATASET_SLUG,
                 ],
                 "competition_sources": [],
@@ -247,11 +246,11 @@ def push_and_run_kaggle_usa(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Push & Run USA-Automation OmniVoice CPU pipeline on Kaggle")
+    parser = argparse.ArgumentParser(description="Push & Run USA-Automation Male Piper TTS CPU pipeline on Kaggle")
     parser.add_argument("--lang", choices=["hi", "en", "both"], default="en")
     parser.add_argument("--count", type=int, default=2)
     parser.add_argument("--privacy", choices=["none", "scheduled", "public", "unlisted", "private"], default="scheduled")
-    parser.add_argument("--tts", choices=["omnivoice", "auto", "piper"], default=DEFAULT_TTS_BACKEND if DEFAULT_TTS_BACKEND != "auto" else "omnivoice")
+    parser.add_argument("--tts", choices=["piper", "auto", "omnivoice"], default="piper")
     parser.add_argument("--steps", type=int, default=OMNIVOICE_CPU_NUM_STEP)
     parser.add_argument("--batch", type=int, default=OMNIVOICE_CPU_BATCH)
     parser.add_argument("--niche", type=str, default=None)

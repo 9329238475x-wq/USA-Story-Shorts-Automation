@@ -34,7 +34,7 @@ function renderControlRoomHTML() {
     '  <div class="panel">',
     '    <div class="badge"><div class="dot"></div> DIRECT KAGGLE CPU • 1-CRON AUTOPILOT</div>',
     '    <h1>USA Story Shorts Room</h1>',
-    '    <div class="subtitle">OmniVoice CPU • Direct Kaggle Trigger (0 GH Billing Limits)</div>',
+    '    <div class="subtitle">Male Piper TTS (Ryan High) • Direct Kaggle Trigger (0 GH Billing Limits)</div>',
     '    <div class="info-card">',
     '      ⏰ <b>Single Daily Cron:</b> <span>0 11 * * *</span> (11:00 UTC = 06:00 AM EST / 04:30 PM IST)<br>',
     '      🌅 <b>Video #1 Schedule:</b> <span>09:00 AM USA Time</span> (America/New_York)<br>',
@@ -143,7 +143,7 @@ async function fetchPrivateNotebookTemplate(env) {
   return JSON.parse(fromBase64Utf8(meta.content));
 }
 
-async function pushAndStartKaggleKernel(env, { privacy = "scheduled", count = "2", lang = "en", tts = "omnivoice" } = {}) {
+async function pushAndStartKaggleKernel(env, { privacy = "scheduled", count = "2", lang = "en", tts = "piper" } = {}) {
   const kagUser = (env.KAGGLE_USERNAME || "").trim();
   const kagKey = (env.KAGGLE_KEY || "").trim();
   if (!kagUser || !kagKey) throw new Error("Missing Worker secret KAGGLE_USERNAME or KAGGLE_KEY");
@@ -161,8 +161,6 @@ async function pushAndStartKaggleKernel(env, { privacy = "scheduled", count = "2
     USA_TTS_BACKEND: tts,
     USA_COUNT: String(count),
     USA_PRIVACY: String(privacy),
-    OMNIVOICE_STEPS: "16",
-    OMNIVOICE_CPU_BATCH: "2",
   };
   if (env.YOUTUBE_TOKEN_JSON) runtimeEnv.YOUTUBE_TOKEN_JSON = env.YOUTUBE_TOKEN_JSON;
   if (env.GMAIL_USER) runtimeEnv.GMAIL_USER = env.GMAIL_USER;
@@ -200,7 +198,6 @@ async function pushAndStartKaggleKernel(env, { privacy = "scheduled", count = "2
     enableTpu: false,
     enableInternet: true,
     datasetDataSources: [
-      "sonuji12345/tts-offline-models",
       "sonuji12345/usa-automation-offline-wheels",
     ],
     competitionDataSources: [],
@@ -246,7 +243,7 @@ export default {
     ctx.waitUntil((async () => {
       try {
         logJson("info", { event: "usa_daily_cron_direct_kaggle", cron, videos: 2 });
-        await pushAndStartKaggleKernel(env, { privacy: "scheduled", count: "2", lang: "en", tts: "omnivoice" });
+        await pushAndStartKaggleKernel(env, { privacy: "scheduled", count: "2", lang: "en", tts: "piper" });
       } catch (err) {
         logJson("error", { event: "cron_error", cron, message: err?.message || String(err) });
         throw err;
@@ -284,7 +281,7 @@ export default {
         const privacy = ["scheduled", "public", "private", "unlisted", "none"].includes(body.privacy) ? body.privacy : "scheduled";
         const count = String(body.count === "1" || body.count === 1 ? "1" : "2");
         const lang = ["en", "hi", "both"].includes(body.lang) ? body.lang : "en";
-        const res = await pushAndStartKaggleKernel(env, { privacy, count, lang, tts: "omnivoice" });
+        const res = await pushAndStartKaggleKernel(env, { privacy, count, lang, tts: "piper" });
         return Response.json({ ok: true, ...res });
       } catch (err) {
         logJson("error", { event: "ui_trigger_error", message: err?.message || String(err) });

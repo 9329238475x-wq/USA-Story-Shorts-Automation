@@ -1,8 +1,7 @@
-"""OmniVoice (CPU-Optimized) & Piper TTS Synthesizer + 1-2 Word Pop-on ASS Caption Generator."""
+"""Piper Male TTS Synthesizer + 1-2 Word Pop-on ASS Caption Generator."""
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import re
@@ -22,11 +21,9 @@ from config import (
     OUT_H,
     OUT_W,
     TARGET_MAX_SEC,
-    VOICE_MODELS,
+    ensure_piper_voice,
     resolve_font_path,
-    resolve_omnivoice_model_dir,
     resolve_piper_python,
-    resolve_voices_dir,
     stage_omnivoice_fast_dir,
 )
 from story_generator import StoryLine
@@ -37,8 +34,12 @@ _OMNIVOICE_CACHE: Dict[str, Any] = {}
 _PIPER_WORKER_CODE = r"""
 import json, struct, sys, wave
 from pathlib import Path
-from piper_tts import PiperVoice
-from piper_tts.config import SynthesisConfig
+try:
+    from piper_tts import PiperVoice
+    from piper_tts.config import SynthesisConfig
+except ImportError:
+    from piper import PiperVoice
+    from piper.config import SynthesisConfig
 
 cfg_path = Path(sys.argv[1])
 job = json.loads(cfg_path.read_text(encoding="utf-8"))
@@ -221,15 +222,9 @@ def build_pop_captions_ass(
 
 
 def resolve_tts_backend(backend: Optional[str] = None) -> str:
-    """Resolve 'omnivoice' or 'piper' from explicit flag, env, or installed weights."""
-    choice = (backend or DEFAULT_TTS_BACKEND or "auto").strip().lower()
+    """Resolve TTS engine: Piper Male TTS is the default across local & Kaggle."""
+    choice = (backend or DEFAULT_TTS_BACKEND or "piper").strip().lower()
     if choice in ("omnivoice", "omni"):
-        return "omnivoice"
-    if choice == "piper":
-        return "piper"
-
-    has_pkg = importlib.util.find_spec("omnivoice") is not None
-    if has_pkg and resolve_omnivoice_model_dir() is not None:
         return "omnivoice"
     return "piper"
 
@@ -460,12 +455,9 @@ def synthesize_story_audio_and_captions(
             timings_json=timings_json,
         )
     else:
-        model_name = VOICE_MODELS[norm_lang]
-        model_path = resolve_voices_dir() / model_name
-        if not model_path.exists():
-            raise FileNotFoundError(f"Piper voice model not found: {model_path}")
+        model_path = ensure_piper_voice(norm_lang)
 
-        scale = length_scale if length_scale is not None else (0.85 if norm_lang == "hi" else 0.86)
+        scale = length_scale if length_scale is not None else (0.85 if norm_lang == "hi" else 0.88)
         piper_py = resolve_piper_python()
 
         job_payload = {

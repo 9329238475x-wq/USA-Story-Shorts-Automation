@@ -91,19 +91,22 @@ def test_story_generator_mock() -> None:
 
 
 def test_real_piper_and_ffmpeg_render() -> None:
+    assert tts_engine.resolve_tts_backend("auto") == "piper", "Default TTS backend must be Piper Male!"
+    assert config.VOICE_MODELS["en"] == "en_US-ryan-high.onnx", f"Expected male en_US-ryan-high, got {config.VOICE_MODELS['en']}"
     lines = [
         story_generator.StoryLine(
-            voice="मेरी बहन ने मेरे पेट पर हाथ रखकर कहा, बच्चा पैदा होते ही मुझे दे देना।",
-            caption="Meri behen ne kaha baccha mujhe de do",
+            voice="My entitled aunt walked into my living room and demanded the keys to my house.",
+            caption="Aunt demanded my house keys",
         ),
         story_generator.StoryLine(
-            voice="पूरा परिवार सन्न रह गया, लेकिन असली खेल तो कोर्ट में शुरू हुआ।",
-            caption="Poora parivar sann tha par asli khel court mein shuru hua",
+            voice="Everyone froze in shock until my lawyer pulled out the real deed.",
+            caption="Lawyer pulled out the real deed",
         ),
     ]
     with tempfile.TemporaryDirectory(prefix="usa_verify_") as td:
         tmp = Path(td)
-        tts_res = tts_engine.synthesize_story_audio_and_captions(lines, out_dir=tmp / "aud", lang="hi")
+        tts_res = tts_engine.synthesize_story_audio_and_captions(lines, out_dir=tmp / "aud", lang="en")
+        assert tts_res["backend"] == "piper"
         assert tts_res["audio_path"].exists()
         assert tts_res["ass_path"].exists()
         dur = tts_res["duration_sec"]
@@ -155,7 +158,7 @@ def test_real_piper_and_ffmpeg_render() -> None:
         as_ = [s for s in streams if s["codec_type"] == "audio"][0]
         assert vs["width"] == 1080 and vs["height"] == 1920
         assert as_["codec_type"] == "audio"
-        print(f"PASS: Piper TTS + ASS Pop Captions + full >=30s YT clip @ 1.70x + 1080x1920 render verified ({dur:.2f}s).")
+        print(f"PASS: Male Piper TTS (en_US-ryan-high) + ASS Pop Captions + full >=30s YT clip @ 1.70x + 1080x1920 render verified ({dur:.2f}s).")
 
 
 def test_omnivoice_cpu_engine_mock() -> None:
@@ -272,7 +275,7 @@ def test_kaggle_bundle_and_notebook() -> None:
     assert "assets/fonts/Poppins-ExtraBold.ttf" in names
     assert not any("gemini_config" in n or "token.json" in n or "kaggle.json" in n for n in names)
 
-    nb = push_to_kaggle_usa._build_notebook({"GEMINI_API_KEY": "test", "USA_LANGS": "en", "USA_TTS_BACKEND": "omnivoice"}, b64)
+    nb = push_to_kaggle_usa._build_notebook({"GEMINI_API_KEY": "test", "USA_LANGS": "en", "USA_TTS_BACKEND": "piper"}, b64)
     assert len(nb["cells"]) >= 2
     first_code = next(c for c in nb["cells"] if c["cell_type"] == "code")
     joined = "".join(first_code["source"])

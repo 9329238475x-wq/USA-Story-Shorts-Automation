@@ -52,7 +52,7 @@ OMNIVOICE_INSTRUCT: Dict[str, str] = {
     "hi": "male, young adult, moderate pitch",
     "en": "male, young adult, american accent, moderate pitch",
 }
-DEFAULT_TTS_BACKEND = os.environ.get("USA_TTS_BACKEND", "auto").strip().lower() or "auto"
+DEFAULT_TTS_BACKEND = os.environ.get("USA_TTS_BACKEND", "piper").strip().lower() or "piper"
 
 # Piper TTS & Whisper paths (local PC install + portable fallback)
 DEFAULT_PIPER_PYTHON = Path(r"C:\Video Edit\.venv\Scripts\python.exe")
@@ -62,7 +62,18 @@ PC_VOICES_DIR = Path(r"C:\Video Edit\voices")
 
 VOICE_MODELS: Dict[str, str] = {
     "hi": "hi_IN-rohan-medium.onnx",
-    "en": "en_US-lessac-medium.onnx",
+    "en": "en_US-ryan-high.onnx",
+}
+
+VOICE_MODEL_URLS: Dict[str, tuple[str, str]] = {
+    "en_US-ryan-high.onnx": (
+        "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/high/en_US-ryan-high.onnx",
+        "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/high/en_US-ryan-high.onnx.json",
+    ),
+    "hi_IN-rohan-medium.onnx": (
+        "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx",
+        "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx.json",
+    ),
 }
 
 
@@ -70,7 +81,47 @@ def resolve_voices_dir() -> Path:
     for d in (LOCAL_VOICES_DIR, PC_VOICES_DIR):
         if d.exists():
             return d
-    return PC_VOICES_DIR
+    LOCAL_VOICES_DIR.mkdir(parents=True, exist_ok=True)
+    return LOCAL_VOICES_DIR
+
+
+def ensure_piper_voice(norm_lang: str) -> Path:
+    """Locate the male Piper ONNX voice model locally or download it from HuggingFace."""
+    import requests
+
+    model_name = VOICE_MODELS["en" if str(norm_lang).lower().startswith("en") else "hi"]
+    for cand_dir in (LOCAL_VOICES_DIR, PC_VOICES_DIR, Path("/tmp/piper_voices")):
+        cand = cand_dir / model_name
+        cfg = Path(str(cand) + ".json")
+        if cand.exists() and cand.stat().st_size > 1_000_000 and cfg.exists() and cfg.stat().st_size > 100:
+            return cand
+
+    urls = VOICE_MODEL_URLS.get(model_name)
+    if not urls:
+        raise FileNotFoundError(f"Piper voice model not found and no download URL configured: {model_name}")
+
+    target_dir = LOCAL_VOICES_DIR
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        target_dir = Path("/tmp/piper_voices")
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+    onnx_path = target_dir / model_name
+    json_path = Path(str(onnx_path) + ".json")
+    for url, dst in ((urls[1], json_path), (urls[0], onnx_path)):
+        if dst.exists() and dst.stat().st_size > 100:
+            continue
+        print(f"Downloading Piper male voice asset: {dst.name}...", flush=True)
+        tmp_dst = Path(str(dst) + ".part")
+        with requests.get(url, stream=True, timeout=180) as r:
+            r.raise_for_status()
+            with open(tmp_dst, "wb") as f:
+                for chunk in r.iter_content(chunk_size=262144):
+                    if chunk:
+                        f.write(chunk)
+        tmp_dst.replace(dst)
+    return onnx_path
 
 
 def resolve_piper_python() -> Path:

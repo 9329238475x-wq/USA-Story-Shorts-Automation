@@ -182,7 +182,7 @@ def main() -> None:
     parser.add_argument("--count", type=int, default=1, help="Number of distinct videos to generate in one trigger (e.g. 2 for AM+PM)")
     parser.add_argument("--privacy", choices=["none", "scheduled", "public", "unlisted", "private"], default="none", help="YouTube upload privacy mode")
     parser.add_argument("--niche", type=str, default=None, help="Optional topic niche override")
-    parser.add_argument("--tts", choices=["auto", "omnivoice", "piper"], default="auto", help="TTS engine backend")
+    parser.add_argument("--tts", choices=["piper", "auto", "omnivoice"], default="piper", help="TTS engine backend (default: piper male)")
     parser.add_argument("--keep-work", action="store_true", help="Preserve intermediate work/ folder")
     args = parser.parse_args()
     run_usa_batch(
