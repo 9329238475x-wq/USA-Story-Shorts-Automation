@@ -200,7 +200,6 @@ def push_and_run_kaggle_usa(
                 "competition_sources": [],
                 "kernel_sources": [],
                 "model_sources": [],
-                "docker_image": KAGGLE_PY313_DOCKER,
             }
             (build_dir / "kernel-metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
             print(f"Pushing private Kaggle CPU notebook -> {kernel_ref} ...", flush=True)

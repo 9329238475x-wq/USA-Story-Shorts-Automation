@@ -207,7 +207,6 @@ async function pushAndStartKaggleKernel(env, { privacy = "scheduled", count = "2
     kernelDataSources: [],
     modelDataSources: [],
     categoryIds: [],
-    dockerImage: "gcr.io/kaggle-images/python@sha256:7de5e1496c568335455c8bb1f86f5c36f0591e87e92e9aa9f0eefcd07f227c66",
   };
 
   const resp = await fetch("https://www.kaggle.com/api/v1/kernels/push", {
