@@ -2,6 +2,7 @@
 pexels_config.json
 pixabay_config.json
 gemini_config.json
+gemini_backup_keys.json
 gmail_config.json
 kaggle.json
 token*.json

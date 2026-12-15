@@ -215,7 +215,7 @@ def generate_viral_story(
             },
         }
 
-    models_to_try = [model] + [m for m in ("gemini-3.7-flash", "gemini-2.5-flash") if m != model]
+    models_to_try = [model] + [m for m in ("gemini-3.7-flash", "gemini-3-flash-preview", "gemini-3.1-flash-lite") if m != model]
     global _LAST_CALL_MONO
     last_err_msg = ""
 
@@ -240,6 +240,10 @@ def generate_viral_story(
                     wait_s = float(retry_hdr) if retry_hdr.isdigit() else 15.0
                     print(f"⏳ {active_model} 429 rate-limit; switching/waiting {wait_s:.0f}s...", flush=True)
                     time.sleep(min(wait_s, 30.0))
+                    break
+                if resp.status_code == 404:
+                    last_err_msg = f"{active_model} HTTP 404: {resp.text[:220]}"
+                    print(f"⚠️ {active_model} unavailable (404); failing over...", flush=True)
                     break
                 if resp.status_code in (500, 502, 503, 504):
                     last_err_msg = f"{active_model} HTTP {resp.status_code}: {resp.text[:220]}"
