@@ -457,7 +457,7 @@ def synthesize_story_audio_and_captions(
     else:
         model_path = ensure_piper_voice(norm_lang)
 
-        scale = length_scale if length_scale is not None else (0.85 if norm_lang == "hi" else 0.88)
+        scale = length_scale if length_scale is not None else (0.85 if norm_lang == "hi" else 0.95)
         piper_py = resolve_piper_python()
 
         job_payload = {
@@ -489,10 +489,10 @@ def synthesize_story_audio_and_captions(
     raw_dur = float(meta["duration_sec"])
     timings = list(meta["timings"])
 
-    # Auto-pace safely inside YouTube 3-min Shorts limit (<= 176s) while keeping 100% locked caption sync
+    # Auto-pace safely inside YouTube 3-min Shorts limit (<= 178s) while keeping 100% locked caption sync
     tempo = 1.0
     if raw_dur > TARGET_MAX_SEC:
-        tempo = min(1.30, raw_dur / (TARGET_MAX_SEC - 3.0))
+        tempo = min(1.85, max(1.01, raw_dur / (TARGET_MAX_SEC - 2.0)))
         for t in timings:
             t["start"] = t["start"] / tempo
             t["end"] = t["end"] / tempo

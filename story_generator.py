@@ -22,18 +22,18 @@ _GEMINI_MIN_INTERVAL_SEC = 13.0
 _LAST_CALL_MONO = 0.0
 
 STORY_NICHES = [
-    "Family Inheritance & Secret Will Betrayal Twist",
-    "Entitled Relative Demanding Unfair Gift or Money — Instant Karma",
-    "Courtroom Custody or Small Claims Judge Expose (Savage Evidence)",
-    "Airport Gate / Flight Seat Upgrade Karma Against Arrogant Passenger",
-    "Workplace Credit Stealer Exposed in Front of the CEO / Board",
-    "Wedding Day Secret Betrayal Revealed at the Exact Right Moment",
-    "Greedy Landlord / HOA President Caught Breaking Their Own Rules",
-    "School Principal / Strict Teacher Confiscates Item — Backfires Hilariously",
-    "Secret Identity / Undercover Owner Humble Comeback",
-    "Divorce / Prenup Hidden Assets Twist in Front of Lawyer",
-    "Restaurant VIP Rudeness Karma — Waiter / Chef Revenge",
-    "Neighbor Stealing Packages / Driveway Space — Clever Trap Payoff",
+    "Family Inheritance & Secret Safe Will Twist (Shocking Last Page Reveal)",
+    "Entitled Relative Demands Home or Money — Hidden Trap Backfires Mid-Confrontation",
+    "Courtroom Small Claims / Custody Judge Expose (Exhibit B Bombshell)",
+    "Airport Gate / First-Class Upgrade Entitlement — Blacklisted Passenger Twist",
+    "Workplace Credit Stealer Exposed During Live Boardroom Audit",
+    "Wedding Altar Microphone / Hidden Folder Secret Revealed Before I Do",
+    "Corrupt HOA President / Greedy Landlord Caught With Unsealed City Records",
+    "Strict School Principal Confiscates Heirloom — Real Police Audit Twist",
+    "Undercover Real Owner Humiliated by Arrogant Manager During Inspection",
+    "Divorce Lawyer Discovery — Hidden Offshore Account & Unknown Co-Signer",
+    "VIP Diner Rude Customer Karma — Kitchen Camera & Unpaid Debt Twist",
+    "Neighbor Stealing Packages & Driveway — Court Subpoena & Hidden Camera",
 ]
 
 _EMOJI_RE = re.compile(
@@ -160,18 +160,25 @@ def generate_viral_story(
         )
 
     prompt = (
-        f"You are an elite viral YouTube Shorts story scriptwriter whose 2m45s drama stories get 1M+ views.\n"
+        f"You are an elite viral YouTube Shorts thriller & drama scriptwriter whose 2m55s open-loop stories get 2M+ views and massive comment engagement.\n"
         f"Topic niche: {chosen_niche}\n\n"
         f"Previously used plots (DO NOT repeat these):\n{avoid_block}\n\n"
-        "STEP 1 — DESIGN A TIGHT 6-BEAT STORYBOARD FIRST (put this in \"storyboard\" JSON object):\n"
-        "- \"beat1_shock_hook\" (0-4s): Immediate shocking claim/dialogue or betrayal. NEVER say 'Hi guys' or 'Welcome'.\n"
-        "- \"beat2_stakes\" (4-30s): Who is involved and why losing hurts deeply.\n"
-        "- \"beat3_foreshadow_clue\" (30-55s): Plant ONE concrete detail/object that seems minor now but destroys the villain later (e.g. a receipt, speakerphone, camera, real owner signature).\n"
-        "- \"beat4_escalation\" (55-110s): Villain gets greedy/arrogant with vivid dialogue and thinks they won.\n"
-        "- \"beat5_twist_proof\" (110-150s): Reveal the planted Beat-3 clue publicly in front of witnesses/judge/family.\n"
-        "- \"beat6_karma_payoff\" (150-172s): Savage final comeback & justice + memorable mic-drop last line.\n\n"
+        "CORE PSYCHOLOGICAL RULE — NEVER FINISH THE STORY CLEANLY!\n"
+        "Give the viewer ONLY a small delicious taste of the truth/payback (like letting them taste a tiny piece of chocolate), "
+        "and CUT OFF at 2:55 right when the BIGGEST twist starts unfolding so viewers are left stunned in suspense.\n\n"
+        "STEP 1 — DESIGN A HIGH-TENSION 6-BEAT SUSPENSE STORYBOARD (put this in \"storyboard\" JSON object):\n"
+        "- \"beat1_shock_hook\" (0-4s): Cold open straight inside a shocking betrayal, threat, or courtroom/family bombshell. NEVER say 'Hi guys', 'Welcome', or backstory warm-up.\n"
+        "- \"beat2_stakes\" (4-35s): Sharp dialogue, specific numbers/dates/places, cruel antagonist laughing in the protagonist's face, clear high stakes.\n"
+        "- \"beat3_foreshadow_clue\" (35-70s): Quietly plant ONE hyper-specific physical clue (a locked flash drive, second key, timestamp, hidden speakerphone, unsealed envelope) AND create an unanswered question.\n"
+        "- \"beat4_escalation\" (70-125s): Antagonist doubles down publicly in front of witnesses (judge, CEO, family, cops). Every 20s drop a micro-surprise so nobody swipes away. Protagonist appears cornered.\n"
+        "- \"beat5_first_chocolate_taste\" (125-155s): PARTIAL PAYOFF ONLY — the Beat-3 clue triggers just enough to wipe the smirk off the villain's face and prove the protagonist wasn't lying (one devastating truth lands, giving viewers that first sweet rush of vindication).\n"
+        "- \"beat6_cliffhanger_cutoff\" (155-177s): UNRESOLVED CLIFFHANGER ENDING — DO NOT wrap up the aftermath, DO NOT summarize arrests/penalties, DO NOT preach a moral lesson, and NEVER say 'to be continued' or 'like for part 2'. "
+        "Instead, right while the room is celebrating or reeling from Beat 5, trigger a SECOND, MUCH DARKER BOMBSHELL that flips everything upside down (e.g. page two turns over showing an impossible signature, a voice on the recording belongs to someone in the room, or police knock asking for the protagonist too) — "
+        "END ON THE EXACT FINAL RAZOR-EDGE REVEAL LINE OR CHILLING QUESTION so viewers immediately think 'WAIT WHAT HAPPENED NEXT?!' and rewatch/comment.\n\n"
         "STEP 2 — WRITE THE FULL SPOKEN SCRIPT IN \"lines\" FOLLOWING ALL 6 BEATS:\n"
-        "- Write 38 TO 48 short punchy sentences (10 to 15 words each -> ~520 to 620 total words so audio lands ~2m35s-2m52s).\n\n"
+        "- STRICT LENGTH LIMIT: Write 40 TO 45 short spoken sentences, strictly 12 to 14 words per sentence -> TOTAL MUST BE 550 TO 630 WORDS MAX (NEVER exceed 640 words or it breaks the 3-minute YouTube Shorts ceiling!).\n"
+        "- GROUNDED REALISM ONLY: Keep it 100% realistic modern American drama (courts, wills, notarized deeds, bank transfers, dashcams, HOA/HR logs). NO sci-fi, NO spies, NO fake gunfights or cartoon action.\n"
+        "- Use vivid emotional reactions ('Her coffee cup stopped halfway to her lips', 'The judge's eyebrows shot up') and tight suspense pacing.\n\n"
         f"{lang_rules}\n"
         "Return VALID JSON ONLY with EXACT keys:\n"
         "{\n"
@@ -182,8 +189,8 @@ def generate_viral_story(
         '    "beat2_stakes": "...",\n'
         '    "beat3_foreshadow_clue": "...",\n'
         '    "beat4_escalation": "...",\n'
-        '    "beat5_twist_proof": "...",\n'
-        '    "beat6_karma_payoff": "..."\n'
+        '    "beat5_first_chocolate_taste": "...",\n'
+        '    "beat6_cliffhanger_cutoff": "..."\n'
         '  },\n'
         '  "lines": [{"voice": "...", "caption": "..."}]\n'
         "}"
@@ -200,22 +207,24 @@ def generate_viral_story(
                 "parts": [
                     {
                         "text": (
-                            "You first design a 6-beat retention storyboard and then write an addictive 520-620 word "
-                            "karma drama Shorts script. Always reply with valid JSON only."
+                            "You are a master viral suspense Shorts writer. First build a 6-beat tension & open-loop cliffhanger "
+                            "storyboard, then write a grounded realistic 550-630 word story (12-14 words per sentence, max 640 words) "
+                            "that gives only a small taste of justice before snapping off on a chilling unresolved bombshell right at 2:50. "
+                            "Never wrap up the aftermath, never add sci-fi/guns, and never say 'to be continued'. Reply with valid JSON only."
                         )
                     }
                 ]
             },
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
-                "temperature": 0.85,
+                "temperature": 0.90,
                 "maxOutputTokens": 8192,
                 "responseMimeType": "application/json",
                 "thinkingConfig": t_cfg,
             },
         }
 
-    models_to_try = [model] + [m for m in ("gemini-3.7-flash", "gemini-3-flash-preview", "gemini-3.1-flash-lite") if m != model]
+    models_to_try = [model] + [m for m in ("gemini-3-flash-preview", "gemini-3.7-flash", "gemini-3.1-flash-lite") if m != model]
     global _LAST_CALL_MONO
     last_err_msg = ""
 
@@ -232,7 +241,7 @@ def generate_viral_story(
                     url,
                     headers={"x-goog-api-key": active_key, "Content-Type": "application/json"},
                     json=body,
-                    timeout=90,
+                    timeout=35,
                 )
                 if resp.status_code == 429:
                     last_err_msg = f"{active_model} HTTP 429: {resp.text[:220]}"
