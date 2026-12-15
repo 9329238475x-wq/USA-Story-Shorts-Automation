@@ -90,9 +90,8 @@ def test_story_generator_mock() -> None:
         desc_hashtags = [w for w in plan.description.split() if w.startswith("#")]
         assert 45 <= len(desc_hashtags) <= 58, f"Expected 45-58 #hashtags, got {len(desc_hashtags)}"
         assert "#inheritance" in desc_hashtags and "src:" not in plan.description.lower()
-        assert len(plan.tags) >= 20 and len(",".join(plan.tags)) <= 500
         assert all(all(ord(ch) < 128 for ch in l.caption) for l in plan.lines)
-    print(f"PASS: Gemini 6-beat cliffhanger, {len(desc_hashtags)} description #hashtags & {len(plan.tags)} YT tags verified.")
+    print(f"PASS: Gemini 6-beat cliffhanger & {len(desc_hashtags)} description #hashtags verified (YT tags box kept empty).")
 
 
 def test_real_piper_and_ffmpeg_render() -> None:
