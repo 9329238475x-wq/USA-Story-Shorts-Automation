@@ -98,7 +98,7 @@ def run_usa_pipeline(
             "title": plan.title,
             "description": plan.description,
             "storyboard": plan.storyboard,
-            "tags": [],
+            "tags": plan.tags,
             "duration_sec": round(audio_dur, 2),
             "youtube_clips_used": [vid for _, _, vid in harvested],
             "api_clips_used": 0,
@@ -123,6 +123,7 @@ def run_usa_pipeline(
                 video_path=final_mp4,
                 title=plan.title,
                 description=plan.description,
+                tags=plan.tags,
                 privacy_status=clean_privacy,
                 extra_taken_slots=extra_taken_slots,
             )

@@ -61,8 +61,88 @@ class StoryPlan:
     description: str
     storyboard: Dict[str, str] = field(default_factory=dict)
     lines: List[StoryLine] = field(default_factory=list)
+    tags: List[str] = field(default_factory=list)
     total_voice_words: int = 0
     raw_json: Dict[str, Any] = field(default_factory=dict)
+
+
+_BASE_VIRAL_HASHTAGS = [
+    "shorts", "youtubeshorts", "storytime", "redditstories", "plottwist",
+    "cliffhanger", "suspense", "karma", "instantkarma", "viral", "trending",
+    "truestory", "drama", "betrayal", "exposed", "justice", "shocking",
+    "thriller", "mystery", "courtroom", "familydrama", "twistending",
+    "storytelling", "satisfying", "oddlysatisfying", "asmr", "relaxing",
+    "usashorts", "explore", "fyp", "foryou", "revenge", "secrets",
+    "unbelievable", "jawdropping", "mindblowing", "crimestory", "realstory",
+    "listenclosely", "waitfortheend", "shortstories", "audiostory",
+    "narrative", "bingeworthy", "gripping", "emotional", "crazy", "insane",
+]
+
+
+def _build_seo_hashtags_and_tags(
+    title: str,
+    niche: str,
+    raw_desc: str,
+    raw_hashtags: Any,
+    max_hashtags: int = 55,
+) -> tuple[str, List[str]]:
+    """
+    Pack YouTube description with 45-55 story-relevant + viral #hashtags (safely under
+    YouTube's 60-hashtag ignore threshold) and pack snippet.tags inside YouTube's 500-char limit.
+    """
+    seen_lower: set[str] = set()
+    clean_tags: List[str] = []
+
+    def _add_tag(candidate: str) -> None:
+        if len(clean_tags) >= max_hashtags:
+            return
+        tok = re.sub(r"[^A-Za-z0-9]", "", str(candidate or "").lstrip("#"))
+        if len(tok) < 3 or tok.lower().startswith("src"):
+            return
+        low = tok.lower()
+        if low in seen_lower:
+            return
+        seen_lower.add(low)
+        clean_tags.append(tok)
+
+    if isinstance(raw_hashtags, list):
+        for item in raw_hashtags:
+            _add_tag(str(item))
+    elif isinstance(raw_hashtags, str):
+        for item in re.split(r"[\s,]+", raw_hashtags):
+            _add_tag(item)
+
+    # Extract any #tags Gemini may have placed inside description + key story words from title/niche
+    for m in re.findall(r"#([A-Za-z0-9_]+)", raw_desc):
+        _add_tag(m)
+    for m in re.findall(r"[A-Za-z]{4,}", f"{title} {niche}"):
+        if m.lower() not in {"this", "that", "with", "from", "until", "before", "during", "when", "what"}:
+            _add_tag(m)
+
+    for base in _BASE_VIRAL_HASHTAGS:
+        _add_tag(base)
+
+    # Clean hook sentence (strip inline #tags and any accidental src: IDs)
+    hook_txt = _EMOJI_RE.sub("", re.sub(r"#[A-Za-z0-9_]+", "", raw_desc or "")).strip()
+    hook_txt = re.sub(r"\bsrc:[A-Za-z0-9_-]+\b", "", hook_txt, flags=re.IGNORECASE).strip()
+    hook_txt = re.sub(r"\s+", " ", hook_txt).strip()
+    if not hook_txt:
+        hook_txt = "Wait until the final second — the twist changes everything."
+
+    hashtag_block = " ".join(f"#{t}" for t in clean_tags)
+    final_desc = f"{hook_txt}\n\n{hashtag_block}"[:4900]
+
+    # Pack YouTube snippet.tags safely under 480 chars (YouTube API rejects >500 chars total)
+    yt_tags: List[str] = []
+    char_budget = 0
+    for t in clean_tags:
+        cost = len(t) + (1 if yt_tags else 0)
+        if char_budget + cost > 470:
+            break
+        yt_tags.append(t)
+        char_budget += cost
+
+    return final_desc, yt_tags
 
 
 def load_story_history() -> Dict[str, Any]:
@@ -146,7 +226,8 @@ def generate_viral_story(
             "(DO NOT translate to English! If \"voice\" is 'प्रिंसिपल ने मेरा टिफिन छीन लिया', \"caption\" MUST be "
             "'Principal ne mera tiffin chheen liya', NEVER 'Principal grabbed my tiffin'). Strictly ZERO Devanagari and ZERO emojis in caption!\n"
             "- \"title\": Gripping YouTube Shorts title in natural Hinglish under 85 chars (do NOT include #Shorts).\n"
-            "- \"description\": Leave empty string \"\" (or 1 crisp Hinglish teaser line max, NO source IDs).\n"
+            "- \"description\": 1-2 short suspense teaser lines in natural Hinglish (NEVER include source video IDs).\n"
+            "- \"hashtags\": Array of 45 TO 55 story-specific + viral Shorts hashtags WITHOUT '#' (e.g. ['storytime', 'plottwist', 'cliffhanger', ...]) covering characters, court/family drama, suspense, karma, and viral Shorts discovery.\n"
         )
     else:
         lang_rules = (
@@ -156,7 +237,8 @@ def generate_viral_story(
             "- Use natural, idiomatic American English storytelling (first-person 'I', realistic US details like gates, HOA, lawyers, Exhibit A, school).\n"
             "- Strictly ZERO emojis and ZERO hashtags inside \"lines\".\n"
             "- \"title\": Compelling curiosity YouTube Shorts title in natural American English under 90 chars (like Reddit/AskReddit viral hooks).\n"
-            "- \"description\": Empty string \"\" (top 3M+ Shorts channels leave description clean/empty).\n"
+            "- \"description\": 1-2 short intriguing teaser lines WITHOUT spoiling the ending (e.g. 'They thought I signed away my house... until the last 5 seconds.'). NEVER include source video IDs.\n"
+            "- \"hashtags\": Array of 45 TO 55 hyper-relevant story-specific + high-reach US Shorts hashtags WITHOUT spaces (e.g. ['storytime', 'redditstories', 'plottwist', 'cliffhanger', 'inheritance', 'courtroomdrama', ...]).\n"
         )
 
     prompt = (
@@ -184,6 +266,7 @@ def generate_viral_story(
         "{\n"
         '  "title": "...",\n'
         '  "description": "...",\n'
+        '  "hashtags": ["tag1", "tag2", "... (45 to 55 story-specific & viral tags)"],\n'
         '  "storyboard": {\n'
         '    "beat1_shock_hook": "...",\n'
         '    "beat2_stakes": "...",\n'
@@ -291,7 +374,12 @@ def generate_viral_story(
                 title = _EMOJI_RE.sub("", str(parsed.get("title") or "").strip())[:100]
                 if not title:
                     title = lines[0].caption[:85]
-                desc = _EMOJI_RE.sub("", str(parsed.get("description") or "").strip())[:4500]
+                desc, yt_tags = _build_seo_hashtags_and_tags(
+                    title=title,
+                    niche=chosen_niche,
+                    raw_desc=str(parsed.get("description") or ""),
+                    raw_hashtags=parsed.get("hashtags"),
+                )
                 sb = parsed.get("storyboard")
                 storyboard = {str(k): str(v) for k, v in sb.items()} if isinstance(sb, dict) else {}
                 word_count = sum(len(l.voice.split()) for l in lines)
@@ -302,6 +390,7 @@ def generate_viral_story(
                     description=desc,
                     storyboard=storyboard,
                     lines=lines,
+                    tags=yt_tags,
                     total_voice_words=word_count,
                     raw_json=parsed,
                 )

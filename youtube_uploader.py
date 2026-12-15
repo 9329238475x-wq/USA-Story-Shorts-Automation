@@ -187,6 +187,7 @@ def upload_usa_short(
     video_path: Path,
     title: str = "",
     description: str = "",
+    tags: Optional[List[str]] = None,
     privacy_status: str = "scheduled",
     token_env_var: str = "YOUTUBE_TOKEN_JSON",
     token_file: Path = TOKEN_FILE,
@@ -201,7 +202,24 @@ def upload_usa_short(
     meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.exists() else {}
 
     final_title = (title or str(meta.get("title") or "Unbelievable Real Story #Shorts")).strip()[:100]
-    final_desc = (description or str(meta.get("description") or f"{final_title}\n\n#shorts #storytime")).strip()[:5000]
+    final_desc = (description or str(meta.get("description") or f"{final_title}\n\n#shorts #storytime #redditstories #plottwist #cliffhanger #viral")).strip()[:5000]
+    raw_tags = list(tags) if tags else list(meta.get("tags") or [])
+    if not raw_tags:
+        import re as _re
+        raw_tags = _re.findall(r"#([A-Za-z0-9]+)", final_desc)
+    clean_tags: List[str] = []
+    seen_t: set[str] = set()
+    budget = 0
+    for t in raw_tags:
+        tok = str(t).strip().lstrip("#")
+        if not tok or tok.lower() in seen_t:
+            continue
+        cost = len(tok) + (1 if clean_tags else 0)
+        if budget + cost > 470:
+            break
+        seen_t.add(tok.lower())
+        clean_tags.append(tok)
+        budget += cost
     lang = "en" if str(meta.get("lang") or "en").startswith("en") else "hi"
 
     creds = load_usa_youtube_credentials(token_env_var=token_env_var, token_file=token_file)
@@ -228,7 +246,7 @@ def upload_usa_short(
             "snippet": {
                 "title": final_title,
                 "description": final_desc,
-                "tags": [],
+                "tags": clean_tags,
                 "categoryId": "24",
                 "defaultLanguage": lang,
                 "defaultAudioLanguage": lang,
