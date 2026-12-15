@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 import clip_harvester
 import config
+import email_notifier
 import push_to_kaggle_usa
 import story_generator
 import tts_engine
@@ -299,12 +300,56 @@ def test_usa_am_pm_scheduler() -> None:
     print(f"PASS: USA AM+PM timezone scheduler verified (EST: {lbl1} & {lbl2}; EDT: {lbl3} & {lbl4}).")
 
 
+def test_gmail_upload_alert_mock() -> None:
+    sent_msgs = []
+
+    class _FakeSMTP:
+        def __init__(self, host, port, timeout=20):
+            self.host = host
+            self.port = port
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def login(self, u, p):
+            assert u == "sender@gmail.com" and p == "apppass123"
+
+        def send_message(self, msg):
+            sent_msgs.append(msg)
+
+    with patch.dict(
+        config.os.environ,
+        {
+            "GMAIL_USER": "sender@gmail.com",
+            "GMAIL_APP_PASSWORD": "app pass 123",
+            "NOTIFY_TO_EMAIL": "target@gmail.com",
+        },
+        clear=False,
+    ), patch.object(email_notifier.smtplib, "SMTP_SSL", _FakeSMTP):
+        ok = email_notifier.send_usa_upload_email(
+            watch_url="https://www.youtube.com/shorts/abc123xyz",
+            title="Test USA Shocking Ending",
+            visibility_label="15 Dec 09:00 AM EST (07:30 PM IST)",
+            channel_title="Test USA Channel",
+            lang="en",
+        )
+        assert ok is True
+        assert len(sent_msgs) == 1
+        assert sent_msgs[0]["To"] == "target@gmail.com"
+        assert "abc123xyz" in sent_msgs[0].as_string()
+    print("PASS: Gmail upload alert HTML email delivery verified.")
+
+
 def main() -> None:
     test_channels_and_keys()
     test_story_generator_mock()
     test_omnivoice_cpu_engine_mock()
     test_kaggle_bundle_and_notebook()
     test_usa_am_pm_scheduler()
+    test_gmail_upload_alert_mock()
     test_real_piper_and_ffmpeg_render()
     print("\nALL USA-AUTOMATION VERIFICATION CHECKS PASSED!")
 

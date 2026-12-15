@@ -29,6 +29,7 @@ from story_generator import (
 )
 from tts_engine import synthesize_story_audio_and_captions
 from video_assembler import assemble_final_short, extract_preview_snapshots
+from email_notifier import send_usa_failure_email
 from youtube_uploader import upload_usa_short
 
 
@@ -151,21 +152,28 @@ def run_usa_batch(
     """Generate and optionally upload `count` distinct videos in one trigger (slot-spaced AM/PM)."""
     results: list[dict] = []
     session_taken_slots = []
-    for idx in range(max(1, int(count))):
-        print(f"\n================ VIDEO {idx + 1}/{max(1, int(count))} ================", flush=True)
-        res = run_usa_pipeline(
-            lang=lang,
-            niche=niche if idx == 0 else None,
-            keep_work=keep_work,
-            tts_backend=tts_backend,
-            privacy=privacy,
-            extra_taken_slots=session_taken_slots,
-        )
-        up = res.get("upload") or {}
-        if up.get("scheduled_utc") is not None:
-            session_taken_slots.append(up["scheduled_utc"])
-        results.append(res)
-    return results
+    try:
+        for idx in range(max(1, int(count))):
+            print(f"\n================ VIDEO {idx + 1}/{max(1, int(count))} ================", flush=True)
+            res = run_usa_pipeline(
+                lang=lang,
+                niche=niche if idx == 0 else None,
+                keep_work=keep_work,
+                tts_backend=tts_backend,
+                privacy=privacy,
+                extra_taken_slots=session_taken_slots,
+            )
+            up = res.get("upload") or {}
+            if up.get("scheduled_utc") is not None:
+                session_taken_slots.append(up["scheduled_utc"])
+            results.append(res)
+        return results
+    except Exception as exc:
+        try:
+            send_usa_failure_email(reason=type(exc).__name__, details=str(exc))
+        except Exception:
+            pass
+        raise
 
 
 def main() -> None:

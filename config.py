@@ -23,6 +23,8 @@ PEXELS_CONFIG_FILE = BASE_DIR / "pexels_config.json"
 PIXABAY_CONFIG_FILE = BASE_DIR / "pixabay_config.json"
 GEMINI_CONFIG_FILE = BASE_DIR / "gemini_config.json"
 PARENT_GEMINI_CONFIG_FILE = BASE_DIR.parent / "gemini_config.json"
+GMAIL_CONFIG_FILE = BASE_DIR / "gmail_config.json"
+PARENT_GMAIL_CONFIG_FILE = BASE_DIR.parent / "gmail_config.json"
 TOKEN_FILE = BASE_DIR / "token.json"
 
 GEMINI_VIDEO_MODEL = "gemini-3.8-flash"

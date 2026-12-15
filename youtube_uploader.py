@@ -22,6 +22,7 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
 from config import TOKEN_FILE
+from email_notifier import send_usa_upload_email
 
 SCOPES = [
     "https://www.googleapis.com/auth/youtube",
@@ -253,9 +254,26 @@ def upload_usa_short(
     vid = str(response["id"])
     watch_url = f"https://www.youtube.com/shorts/{vid}"
     print(f"🎉 Uploaded USA Short -> {watch_url} ({publish_label or privacy_status})", flush=True)
+
+    channel_title = "YouTube Channel"
+    try:
+        ch_resp = youtube.channels().list(part="snippet", mine=True).execute().get("items", [])
+        if ch_resp:
+            channel_title = str(ch_resp[0]["snippet"].get("title") or channel_title)
+        send_usa_upload_email(
+            watch_url=watch_url,
+            title=final_title,
+            visibility_label=publish_label or privacy_status,
+            channel_title=channel_title,
+            lang=lang,
+        )
+    except Exception as mail_exc:
+        print(f"⚠️ Gmail upload alert skipped: {mail_exc}", flush=True)
+
     return {
         "video_id": vid,
         "watch_url": watch_url,
+        "channel_title": channel_title,
         "privacy": privacy_status,
         "scheduled_label": publish_label,
         "scheduled_utc": chosen_utc,

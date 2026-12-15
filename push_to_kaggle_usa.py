@@ -27,10 +27,12 @@ if str(ROOT) not in sys.path:
 
 from config import (
     DEFAULT_TTS_BACKEND,
+    GMAIL_CONFIG_FILE,
     OFFLINE_WHEELS_DATASET_SLUG,
     OMNIVOICE_CPU_BATCH,
     OMNIVOICE_CPU_NUM_STEP,
     OMNIVOICE_DATASET_SLUG,
+    PARENT_GMAIL_CONFIG_FILE,
     TOKEN_FILE,
     load_gemini_api_key,
 )
@@ -97,6 +99,21 @@ def _collect_runtime_env(
         tok_val = TOKEN_FILE.read_text(encoding="utf-8").strip()
     if tok_val:
         payload["YOUTUBE_TOKEN_JSON"] = tok_val
+
+    gmail_user = os.environ.get("GMAIL_USER", "").strip()
+    gmail_pass = os.environ.get("GMAIL_APP_PASSWORD", "").strip()
+    notify_to = os.environ.get("NOTIFY_TO_EMAIL", "").strip()
+    for g_cfg in (GMAIL_CONFIG_FILE, PARENT_GMAIL_CONFIG_FILE):
+        if (not gmail_user or not gmail_pass) and g_cfg.exists():
+            gdata = json.loads(g_cfg.read_text(encoding="utf-8"))
+            gmail_user = gmail_user or str(gdata.get("gmail_user", "")).strip()
+            gmail_pass = gmail_pass or str(gdata.get("gmail_app_password", "")).strip()
+            notify_to = notify_to or str(gdata.get("notify_to_email", "")).strip()
+    if gmail_user and gmail_pass:
+        payload["GMAIL_USER"] = gmail_user
+        payload["GMAIL_APP_PASSWORD"] = gmail_pass.replace(" ", "")
+        payload["NOTIFY_TO_EMAIL"] = notify_to or gmail_user
+
     return payload
 
 
