@@ -16,8 +16,10 @@ from pathlib import Path
 import random
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -266,6 +268,36 @@ def _normalize_full_clip_speed(
     return out_dur
 
 
+def _rotate_warp_proxy_usa() -> str:
+    """Regenerates a fresh Cloudflare WARP WireProxy egress IP when YouTube bot-guard blocks clips."""
+    try:
+        wd = Path("/tmp/warp_bin")
+        wg, wp = wd / "wgcf", wd / "wireproxy"
+        if not (wg.exists() and wp.exists()):
+            return os.environ.get("WARP_SOCKS_PROXY", "").strip()
+        subprocess.run(["pkill", "-f", "wireproxy"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1.0)
+        for fn in ("wgcf-account.toml", "wgcf-profile.conf", "wp.conf"):
+            (wd / fn).unlink(missing_ok=True)
+        subprocess.run([str(wg), "register", "--accept-tos"], cwd=str(wd), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        subprocess.run([str(wg), "generate"], cwd=str(wd), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+        wc = wd / "wp.conf"
+        wc.write_text((wd / "wgcf-profile.conf").read_text(encoding="utf-8") + "\n[Socks5]\nBindAddress = 127.0.0.1:1080\n", encoding="utf-8")
+        subprocess.Popen([str(wp), "-c", str(wc)], cwd=str(wd), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(15):
+            try:
+                with socket.create_connection(("127.0.0.1", 1080), timeout=1):
+                    break
+            except OSError:
+                time.sleep(0.5)
+        os.environ["WARP_SOCKS_PROXY"] = "socks5://127.0.0.1:1080"
+        print("🔄 Rotated Cloudflare WARP IP for USA clip harvester.", flush=True)
+        return os.environ["WARP_SOCKS_PROXY"]
+    except Exception as exc:
+        print(f"⚠️ USA WARP rotate note: {str(exc)[:100]}", flush=True)
+        return os.environ.get("WARP_SOCKS_PROXY", "").strip()
+
+
 def _download_and_render_full_yt_clip(
     video_url: str,
     out_mp4: Path,
@@ -289,6 +321,9 @@ def _download_and_render_full_yt_clip(
             capture_output=True, text=True, check=False,
         )
         if dl.returncode != 0 or not raw_mp4.exists():
+            err_tail = ((dl.stderr or "").strip().splitlines() or [""])[-1][:140]
+            if err_tail:
+                print(f"⚠️ YT clip dl fail [{video_url[-11:]}]: {err_tail}", flush=True)
             return 0.0
         return _normalize_full_clip_speed(
             raw_mp4,
@@ -418,6 +453,9 @@ def harvest_youtube_clips(
                     pass
 
         wave_results.sort(key=lambda x: x[0])
+        if not wave_results:
+            _rotate_warp_proxy_usa()
+            time.sleep(4)
         for _, path, out_dur, vid, handle in wave_results:
             if covered_sec >= total_duration_sec:
                 path.unlink(missing_ok=True)
