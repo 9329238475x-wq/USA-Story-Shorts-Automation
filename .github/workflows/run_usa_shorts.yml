@@ -1,5 +1,6 @@
-name: "USA Satisfying Story Shorts (Daily 2 Videos AM+PM)"
+name: "USA Satisfying Story Shorts (GitHub Actions Direct)"
 
+# Manual / Cloudflare Worker trigger ONLY (NO schedule/cron until user requests it!)
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +28,6 @@ on:
         options:
           - en
           - hi
-          - both
       tts:
         description: "TTS Engine"
         type: choice
@@ -37,10 +37,24 @@ on:
           - piper
           - auto
 
+concurrency:
+  group: usa-story-shorts-direct
+  cancel-in-progress: false
+
 jobs:
-  trigger-kaggle-usa:
+  run-usa-shorts:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 180
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONUTF8: "1"
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+      GMAIL_USER: ${{ secrets.GMAIL_USER }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      NOTIFY_TO_EMAIL: ${{ secrets.NOTIFY_TO_EMAIL }}
+      YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
+
     steps:
       - name: "Checkout Repository"
         uses: actions/checkout@v4
@@ -50,19 +64,77 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: "Push & Start Kaggle CPU OmniVoice Pipeline"
-        env:
-          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
-          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
-          GMAIL_USER: ${{ secrets.GMAIL_USER }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          NOTIFY_TO_EMAIL: ${{ secrets.NOTIFY_TO_EMAIL }}
+      - name: "Set up Node.js 22 (for yt-dlp JS & bgutil PO-Token server)"
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: "Install FFmpeg, Piper TTS & Python deps"
         run: |
-          pip install -q kaggle six requests
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core curl tar unzip
+          pip install --quiet --upgrade pip
+          pip install --quiet piper-tts "yt-dlp[default]" yt-dlp-ejs bgutil-ytdlp-pot-provider "requests[socks]" google-api-python-client google-auth-oauthlib google-auth-httplib2 pillow
+
+      - name: "Start bgutil YouTube PO-Token Server (127.0.0.1:4416)"
+        continue-on-error: true
+        run: |
+          set -e
+          mkdir -p /tmp/bgutil
+          cd /tmp/bgutil
+          git clone --depth 1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git src
+          cd src/server
+          npm ci --silent || npm install --silent
+          npx tsc || npm run build || true
+          nohup node build/main.js --port 4416 > /tmp/bgutil.log 2>&1 &
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:4416/ping >/dev/null 2>&1 || nc -z 127.0.0.1 4416 >/dev/null 2>&1; then
+              echo "✅ bgutil PO-Token server ready on 127.0.0.1:4416"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "⚠️ bgutil server did not respond on 4416"
+
+      - name: "Start Cloudflare WARP SOCKS5 Proxy (wgcf + wireproxy on 127.0.0.1:1080)"
+        continue-on-error: true
+        run: |
+          set -e
+          mkdir -p /tmp/warp
+          cd /tmp/warp
+          WGCF_URL=$(curl -sL https://api.github.com/repos/ViRb3/wgcf/releases/latest | python3 -c "import sys,json; a=json.load(sys.stdin).get('assets',[]); print(next((x['browser_download_url'] for x in a if 'linux_amd64' in x['name']), ''))")
+          WP_URL=$(curl -sL https://api.github.com/repos/whyvl/wireproxy/releases/latest | python3 -c "import sys,json; a=json.load(sys.stdin).get('assets',[]); print(next((x['browser_download_url'] for x in a if 'linux_amd64' in x['name'] and x['name'].endswith('.tar.gz')), ''))")
+          curl -fsSL "$WGCF_URL" -o wgcf
+          chmod +x wgcf
+          curl -fsSL "$WP_URL" -o wireproxy.tar.gz
+          tar -xzf wireproxy.tar.gz
+          chmod +x wireproxy
+          ./wgcf register --accept-tos
+          ./wgcf generate
+          cp wgcf-profile.conf wp.conf
+          printf '\n[Socks5]\nBindAddress = 127.0.0.1:1080\n' >> wp.conf
+          nohup ./wireproxy -c wp.conf > /tmp/wireproxy.log 2>&1 &
+          for i in $(seq 1 15); do
+            if WARP_IP=$(curl -sf --max-time 6 --socks5-hostname 127.0.0.1:1080 https://api.ipify.org); then
+              echo "✅ Cloudflare WARP connected! Exit IP: $WARP_IP"
+              echo "WARP_SOCKS_PROXY=socks5://127.0.0.1:1080" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "⚠️ wireproxy did not come up"
+
+      - name: "Run USA Shorts Pipeline Directly on GitHub Actions"
+        run: |
           PRIVACY="${{ inputs.privacy || 'scheduled' }}"
           COUNT="${{ inputs.count || '2' }}"
           LANG="${{ inputs.lang || 'en' }}"
           TTS="${{ inputs.tts || 'piper' }}"
-          python push_to_kaggle_usa.py --lang "$LANG" --count "$COUNT" --privacy "$PRIVACY" --tts "$TTS" --no-wait
+          python -u usa_pipeline.py --lang "$LANG" --count "$COUNT" --privacy "$PRIVACY" --tts "$TTS"
+
+      - name: "Stop helper daemons & clean temporary media files"
+        if: always()
+        run: |
+          pkill -f wireproxy || true
+          pkill -f "build/main.js" || true
+          rm -rf work out output /tmp/warp /tmp/bgutil
