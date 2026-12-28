@@ -1,9 +1,14 @@
 """
-USA-Automation Main Orchestrator (3-Minute Story Shorts over First-5s Satisfying Clips)
-========================================================================================
-- Writes everything inside C:/Live-Automation/USA-Automation.
-- Testing mode: --lang hi (Hindi Piper narration + crisp Hinglish Pop Captions).
-- Target USA mode: --lang en (American English Piper narration + English Pop Captions).
+Dual-Layer Story Shorts Orchestrator (1 Run -> 4 Distinct Videos: 2 Hindi India + 2 English USA)
+===============================================================================================
+- Layer 1 (Hindi, India Prime Time: 12:30 PM & 08:00 PM IST):
+    Uses YOUTUBE_TOKEN_HI_JSON (fallback YOUTUBE_TOKEN_JSON -> Colony X 3D!).
+- Layer 2 (English, USA Prime Time: 09:00 AM & 06:00 PM ET):
+    Uses YOUTUBE_TOKEN_EN_JSON (gracefully skips if not yet connected!).
+- Self-Learning: inspects EACH channel's top winners (views + engagement) before writing stories!
+- Visuals: 1.90x video clips ONLY (Piper male voice untouched), mirror + color grade + vignette + xfade transitions!
+- Strict Anti-Repeat: ZERO shared stories or video clips across all 4 videos in one run!
+- Strict Tag Rule: YouTube snippet.tags ALWAYS [] — hashtags live inside description only!
 """
 
 from __future__ import annotations
@@ -11,17 +16,27 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
-import tempfile
 
 BASE_DIR = Path(__file__).resolve().parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from clip_harvester import harvest_youtube_clips
-from config import ALLOW_API_CLIPS, CLIP_SPEED, MIN_SOURCE_CLIP_SEC, OUT_DIR, WORK_DIR
+from config import (
+    ALLOW_API_CLIPS,
+    CLIP_SPEED,
+    DEFAULT_TOKEN_ENV,
+    MIN_SOURCE_CLIP_SEC,
+    OUT_DIR,
+    TOKEN_EN_ENV,
+    TOKEN_HI_ENV,
+    WORK_DIR,
+)
+from email_notifier import send_usa_failure_email
 from story_generator import (
     generate_viral_story,
     load_story_history,
@@ -29,8 +44,13 @@ from story_generator import (
 )
 from tts_engine import synthesize_story_audio_and_captions
 from video_assembler import assemble_final_short, extract_preview_snapshots
-from email_notifier import send_usa_failure_email
-from youtube_uploader import upload_usa_short
+from youtube_uploader import fetch_channel_performance_insights, upload_usa_short
+
+
+def _resolve_token_env_for_lang(norm_lang: str) -> str:
+    if norm_lang == "hi":
+        return TOKEN_HI_ENV if os.environ.get(TOKEN_HI_ENV, "").strip() else DEFAULT_TOKEN_ENV
+    return TOKEN_EN_ENV
 
 
 def run_usa_pipeline(
@@ -41,16 +61,34 @@ def run_usa_pipeline(
     tts_backend: str | None = None,
     privacy: str = "none",
     extra_taken_slots: list | None = None,
+    token_env_var: str | None = None,
+    schedule_region: str | None = None,
+    channel_insights: dict | None = None,
+    session_used_titles: list | None = None,
+    session_used_niches: set | None = None,
+    session_used_clips: set | None = None,
 ) -> dict:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     norm_lang = "en" if str(lang).lower().startswith("en") else "hi"
+    active_tok_env = token_env_var or _resolve_token_env_for_lang(norm_lang)
+    region = schedule_region or ("india" if norm_lang == "hi" else "usa")
 
-    print(f"=== USA-Automation Starting [lang={norm_lang}] ===", flush=True)
-    plan = generate_viral_story(lang=norm_lang, niche=niche)
+    print(f"=== Story Shorts Starting [lang={norm_lang.upper()} | region={region.upper()} | token={active_tok_env}] ===", flush=True)
+    plan = generate_viral_story(
+        lang=norm_lang,
+        niche=niche,
+        channel_insights=channel_insights,
+        extra_avoid_titles=session_used_titles,
+        exclude_niches=session_used_niches,
+    )
     print(
-        f"✓ Story ready [{plan.niche}]: title='{plan.title}' | lines={len(plan.lines)} | words={plan.total_voice_words}",
+        f"✓ 8-Beat Story [{plan.niche}]: title='{plan.title}' | lines={len(plan.lines)} | words={plan.total_voice_words}",
         flush=True,
     )
+    if session_used_titles is not None:
+        session_used_titles.append(plan.title)
+    if session_used_niches is not None:
+        session_used_niches.add(plan.niche)
 
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -65,9 +103,9 @@ def run_usa_pipeline(
             backend=tts_backend,
         )
         audio_dur = float(tts_res["duration_sec"])
-        used_backend = str(tts_res.get("backend") or tts_backend or "auto").upper()
+        used_backend = str(tts_res.get("backend") or tts_backend or "piper").upper()
         print(
-            f"✓ {used_backend} TTS + ASS captions ready: duration={audio_dur:.2f}s (tempo={tts_res['tempo_applied']:.2f}x, lines={tts_res['line_count']})",
+            f"✓ {used_backend} Male TTS (audio untouched) + ASS ready: duration={audio_dur:.2f}s (lines={tts_res['line_count']})",
             flush=True,
         )
 
@@ -76,8 +114,12 @@ def run_usa_pipeline(
             work_dir=job_dir,
             min_source_sec=MIN_SOURCE_CLIP_SEC,
             speed=CLIP_SPEED,
+            exclude_clip_ids=session_used_clips,
         )
         clips_paths = [p for p, _, _ in harvested]
+        clip_ids = [vid for _, _, vid in harvested]
+        if session_used_clips is not None:
+            session_used_clips.update(clip_ids)
 
         final_mp4 = out_mp4 or (OUT_DIR / f"short_{norm_lang}_{stamp}.mp4")
         assemble_final_short(
@@ -93,18 +135,19 @@ def run_usa_pipeline(
         meta_file = final_mp4.with_name(final_mp4.stem + "_metadata.json")
         meta_payload = {
             "lang": norm_lang,
-            "tts_backend": tts_res.get("backend", "auto"),
+            "region": region,
+            "tts_backend": tts_res.get("backend", "piper"),
             "niche": plan.niche,
             "title": plan.title,
             "description": plan.description,
             "storyboard": plan.storyboard,
             "tags": [],
             "duration_sec": round(audio_dur, 2),
-            "youtube_clips_used": [vid for _, _, vid in harvested],
+            "youtube_clips_used": clip_ids,
             "api_clips_used": 0,
             "allow_api_clips": ALLOW_API_CLIPS,
-            "min_source_clip_sec": MIN_SOURCE_CLIP_SEC,
             "clip_speed": CLIP_SPEED,
+            "effects": "hflip+colorgrade+vignette+unsharp+xfade",
             "voice_words": plan.total_voice_words,
             "snapshots": [str(s) for s in snapshots],
             "created_utc": datetime.now(timezone.utc).isoformat(),
@@ -124,14 +167,19 @@ def run_usa_pipeline(
                 title=plan.title,
                 description=plan.description,
                 privacy_status=clean_privacy,
+                token_env_var=active_tok_env,
                 extra_taken_slots=extra_taken_slots,
+                schedule_region=region,
             )
 
-        print(f"🎉 RENDERED FINAL SHORT -> {final_mp4} ({audio_dur:.2f}s, {len(clips_paths)} full YT clips @ {CLIP_SPEED:.2f}x)", flush=True)
+        print(
+            f"🎉 READY [{norm_lang.upper()}] -> {final_mp4} ({audio_dur:.2f}s | {len(clips_paths)} clips @ {CLIP_SPEED:.2f}x mirror+grade+xfade)",
+            flush=True,
+        )
         return {
+            "lang": norm_lang,
             "video": str(final_mp4),
             "metadata": str(meta_file),
-            "snapshots": [str(s) for s in snapshots],
             "duration_sec": audio_dur,
             "title": plan.title,
             "upload": upload_res,
@@ -139,34 +187,82 @@ def run_usa_pipeline(
     finally:
         if not keep_work:
             shutil.rmtree(job_dir, ignore_errors=True)
+        # Immediately remove heavy rendered mp4 after successful upload on cloud runners
+        if (privacy or "none").strip().lower() != "none" and not keep_work:
+            try:
+                if (out_mp4 or (OUT_DIR / f"short_{norm_lang}_{stamp}.mp4")).exists():
+                    (out_mp4 or (OUT_DIR / f"short_{norm_lang}_{stamp}.mp4")).unlink(missing_ok=True)
+            except Exception:
+                pass
 
 
 def run_usa_batch(
-    lang: str = "en",
-    count: int = 1,
+    lang: str = "dual",
+    count: int = 2,
     niche: str | None = None,
     keep_work: bool = False,
-    tts_backend: str | None = None,
-    privacy: str = "none",
+    tts_backend: str | None = "piper",
+    privacy: str = "scheduled",
 ) -> list[dict]:
-    """Generate and optionally upload `count` distinct videos in one trigger (slot-spaced AM/PM)."""
+    """
+    Runs either single-layer ('hi' or 'en') or dual-layer ('dual' -> 2 Hindi + 2 English = 4 distinct videos!).
+    Every channel self-learns from its OWN top winning videos (views + engagement).
+    """
     results: list[dict] = []
-    session_taken_slots = []
+    session_used_titles: list[str] = []
+    session_used_niches: set[str] = set()
+    session_used_clips: set[str] = set()
+
+    norm_mode = str(lang or "dual").strip().lower()
+    if norm_mode in ("dual", "both"):
+        layers = [
+            ("hi", _resolve_token_env_for_lang("hi"), "india"),
+            ("en", TOKEN_EN_ENV, "usa"),
+        ]
+    elif norm_mode.startswith("hi"):
+        layers = [("hi", _resolve_token_env_for_lang("hi"), "india")]
+    else:
+        layers = [("en", TOKEN_EN_ENV if os.environ.get(TOKEN_EN_ENV, "").strip() else DEFAULT_TOKEN_ENV, "usa")]
+
     try:
-        for idx in range(max(1, int(count))):
-            print(f"\n================ VIDEO {idx + 1}/{max(1, int(count))} ================", flush=True)
-            res = run_usa_pipeline(
-                lang=lang,
-                niche=niche if idx == 0 else None,
-                keep_work=keep_work,
-                tts_backend=tts_backend,
-                privacy=privacy,
-                extra_taken_slots=session_taken_slots,
-            )
-            up = res.get("upload") or {}
-            if up.get("scheduled_utc") is not None:
-                session_taken_slots.append(up["scheduled_utc"])
-            results.append(res)
+        for l_lang, tok_env, region in layers:
+            # Gracefully skip English layer if 2nd channel token isn't connected yet
+            if (privacy or "none").strip().lower() != "none":
+                has_env = bool(os.environ.get(tok_env, "").strip())
+                has_local = (BASE_DIR / "token.json").exists() and tok_env == DEFAULT_TOKEN_ENV
+                if not has_env and not has_local:
+                    print(
+                        f"⏭️ Skipping [{l_lang.upper()} / {region.upper()}] layer — secret {tok_env} not configured yet!",
+                        flush=True,
+                    )
+                    continue
+
+            print(f"\n{'#' * 68}\n🌍 LAYER: {l_lang.upper()} ({region.upper()} Audience) | Videos: {count} | Token: {tok_env}\n{'#' * 68}", flush=True)
+            insights = None
+            if (privacy or "none").strip().lower() != "none":
+                insights = fetch_channel_performance_insights(token_env_var=tok_env)
+
+            taken_slots = []
+            for idx in range(max(1, int(count))):
+                print(f"\n================ [{l_lang.upper()}] VIDEO {idx + 1}/{max(1, int(count))} ================", flush=True)
+                res = run_usa_pipeline(
+                    lang=l_lang,
+                    niche=niche if (idx == 0 and len(layers) == 1) else None,
+                    keep_work=keep_work,
+                    tts_backend=tts_backend,
+                    privacy=privacy,
+                    extra_taken_slots=taken_slots,
+                    token_env_var=tok_env,
+                    schedule_region=region,
+                    channel_insights=insights,
+                    session_used_titles=session_used_titles,
+                    session_used_niches=session_used_niches,
+                    session_used_clips=session_used_clips,
+                )
+                up = res.get("upload") or {}
+                if up.get("scheduled_utc") is not None:
+                    taken_slots.append(up["scheduled_utc"])
+                results.append(res)
         return results
     except Exception as exc:
         try:
@@ -177,13 +273,13 @@ def run_usa_batch(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="USA-Automation 3-Min Satisfying Story Shorts Generator")
-    parser.add_argument("--lang", choices=["hi", "en"], default="en", help="'en' for USA English (default), 'hi' for Hindi voice")
-    parser.add_argument("--count", type=int, default=1, help="Number of distinct videos to generate in one trigger (e.g. 2 for AM+PM)")
-    parser.add_argument("--privacy", choices=["none", "scheduled", "public", "unlisted", "private"], default="none", help="YouTube upload privacy mode")
-    parser.add_argument("--niche", type=str, default=None, help="Optional topic niche override")
-    parser.add_argument("--tts", choices=["piper", "auto", "omnivoice"], default="piper", help="TTS engine backend (default: piper male)")
-    parser.add_argument("--keep-work", action="store_true", help="Preserve intermediate work/ folder")
+    parser = argparse.ArgumentParser(description="Dual-Layer Story Shorts Generator (Hindi India + English USA)")
+    parser.add_argument("--lang", choices=["dual", "hi", "en", "both"], default="dual", help="'dual' = 2 Hindi + 2 English (4 videos/run)")
+    parser.add_argument("--count", type=int, default=2, help="Videos per layer (default 2 -> 4 total in dual mode)")
+    parser.add_argument("--privacy", choices=["none", "scheduled", "public", "unlisted", "private"], default="scheduled")
+    parser.add_argument("--niche", type=str, default=None, help="Optional single-layer topic niche override")
+    parser.add_argument("--tts", choices=["piper", "auto", "omnivoice"], default="piper")
+    parser.add_argument("--keep-work", action="store_true")
     args = parser.parse_args()
     run_usa_batch(
         lang=args.lang,

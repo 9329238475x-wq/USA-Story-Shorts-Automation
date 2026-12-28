@@ -30,8 +30,15 @@ SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
 ]
 
-# Standard USA prime publishing hours in America/New_York (9:00 AM & 7:00 PM ET)
-USA_STANDARD_SLOTS: Tuple[Tuple[int, int], ...] = ((9, 0), (19, 0))
+# Standard publishing hours:
+# - India Layer (IST): 12:30 PM & 08:00 PM IST
+# - USA Layer (America/New_York): 09:00 AM & 06:00 PM ET
+INDIA_STANDARD_SLOTS: Tuple[Tuple[int, int], ...] = ((12, 30), (20, 0))
+USA_STANDARD_SLOTS: Tuple[Tuple[int, int], ...] = ((9, 0), (18, 0))
+
+
+def get_india_ist_tz() -> tzinfo:
+    return timezone(timedelta(hours=5, minutes=30))
 
 
 class _FallbackUSEasternTZ(tzinfo):
@@ -132,14 +139,113 @@ def _fetch_taken_schedule_times(youtube: Any) -> List[datetime]:
     return taken
 
 
+def fetch_channel_performance_insights(
+    token_env_var: str = "YOUTUBE_TOKEN_JSON",
+    token_file: Path = TOKEN_FILE,
+    max_videos: int = 50,
+) -> Dict[str, Any]:
+    """
+    Self-learning live channel analyzer (YouTube Data API v3):
+    Reads the channel's latest 50 uploads, ranks top winners by views + engagement
+    ((likes + 3*comments) / max(1, views)), and returns full recent_titles avoid list.
+    (Note: true per-second retention % requires the separate Analytics API scope.)
+    """
+    out: Dict[str, Any] = {
+        "channel_title": "YouTube Channel",
+        "recent_titles": [],
+        "top_winners": [],
+    }
+    try:
+        creds = load_usa_youtube_credentials(token_env_var=token_env_var, token_file=token_file)
+        youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
+        ch_items = youtube.channels().list(part="snippet,contentDetails", mine=True).execute().get("items", [])
+        if not ch_items:
+            return out
+        out["channel_title"] = str((ch_items[0].get("snippet") or {}).get("title") or out["channel_title"])
+        uploads_pid = ch_items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+        pl_resp = youtube.playlistItems().list(
+            part="contentDetails",
+            playlistId=uploads_pid,
+            maxResults=min(50, max_videos),
+        ).execute()
+        vids = [
+            x["contentDetails"]["videoId"]
+            for x in pl_resp.get("items", [])
+            if (x.get("contentDetails") or {}).get("videoId")
+        ]
+        if not vids:
+            return out
+        v_resp = youtube.videos().list(part="snippet,statistics", id=",".join(vids[:50])).execute()
+        analyzed: List[Dict[str, Any]] = []
+        for item in v_resp.get("items", []):
+            sn = item.get("snippet") or {}
+            st = item.get("statistics") or {}
+            title = str(sn.get("title") or "").strip()
+            if title:
+                out["recent_titles"].append(title)
+            views = int(st.get("viewCount") or 0)
+            likes = int(st.get("likeCount") or 0)
+            comments = int(st.get("commentCount") or 0)
+            eng_pct = ((likes + 3.0 * comments) / max(1.0, float(views))) * 100.0 if views > 0 else 0.0
+            score = views * (1.0 + min(0.5, eng_pct / 20.0))
+            if title and views > 0:
+                analyzed.append({
+                    "video_id": item.get("id", ""),
+                    "title": title,
+                    "views": views,
+                    "likes": likes,
+                    "comments": comments,
+                    "eng_pct": round(eng_pct, 2),
+                    "score": round(score, 2),
+                })
+        analyzed.sort(key=lambda x: x["score"], reverse=True)
+        out["top_winners"] = analyzed[:5]
+        print(
+            f"📊 Self-Learning [{out['channel_title']}]: {len(out['recent_titles'])} recent titles loaded | "
+            f"{len(out['top_winners'])} top winner(s) analyzed.",
+            flush=True,
+        )
+    except Exception as exc:
+        print(f"⚠️ Channel insights note ({token_env_var}): {exc}", flush=True)
+    return out
+
+
+def next_india_publish_slot(
+    now_utc: Optional[datetime] = None,
+    taken_slots: Optional[List[datetime]] = None,
+    slot_slots: Tuple[Tuple[int, int], ...] = INDIA_STANDARD_SLOTS,
+) -> Tuple[str, str, datetime]:
+    """Pick next free India IST prime slot (12:30 PM / 08:00 PM IST)."""
+    now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    ist_tz = get_india_ist_tz()
+    now_ist = now.astimezone(ist_tz)
+    min_allowed = now + timedelta(minutes=20)
+    max_window = now + timedelta(hours=36)
+    taken = list(taken_slots or [])
+
+    candidates: List[datetime] = []
+    for day_offset in range(0, 3):
+        day_ist = (now_ist + timedelta(days=day_offset)).replace(second=0, microsecond=0)
+        for hr, mn in slot_slots:
+            cand_utc = day_ist.replace(hour=hr, minute=mn).astimezone(timezone.utc)
+            if cand_utc < min_allowed or cand_utc > max_window:
+                continue
+            if any(abs((cand_utc - t).total_seconds()) < 3600 * 3 for t in taken):
+                continue
+            candidates.append(cand_utc)
+    chosen = min(candidates) if candidates else (min_allowed + timedelta(hours=4)).replace(second=0, microsecond=0)
+    ist_str = chosen.astimezone(ist_tz).strftime("%d %b %I:%M %p IST")
+    return chosen.strftime("%Y-%m-%dT%H:%M:%SZ"), ist_str, chosen
+
+
 def next_usa_publish_slot(
     now_utc: Optional[datetime] = None,
     taken_slots: Optional[List[datetime]] = None,
     slot_slots: Tuple[Tuple[int, int], ...] = USA_STANDARD_SLOTS,
 ) -> Tuple[str, str, datetime]:
     """
-    Pick the next free USA Eastern (America/New_York) Morning (9:00 AM) or Evening (7:00 PM)
-    slot within the next ~30 hours, strictly >= 20 minutes ahead and clear of existing slots.
+    Pick the next free USA Eastern (America/New_York) Morning (9:00 AM) or Evening (6:00 PM)
+    slot within the next ~32 hours, strictly >= 20 minutes ahead and clear of existing slots.
     Returns (utc_iso, human_usa_ist_label, chosen_utc_dt).
     """
     now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -191,8 +297,9 @@ def upload_usa_short(
     token_env_var: str = "YOUTUBE_TOKEN_JSON",
     token_file: Path = TOKEN_FILE,
     extra_taken_slots: Optional[List[datetime]] = None,
+    schedule_region: str = "usa",
 ) -> Dict[str, Any]:
-    """Upload one rendered USA Short and schedule into the next free USA AM/PM slot."""
+    """Upload one rendered Short to the target channel using region-appropriate prime-time scheduling (tags strictly empty!)."""
     video_path = Path(video_path)
     if not video_path.exists():
         raise FileNotFoundError(f"Rendered video not found: {video_path}")
@@ -217,9 +324,12 @@ def upload_usa_short(
         taken = _fetch_taken_schedule_times(youtube)
         if extra_taken_slots:
             taken.extend(extra_taken_slots)
-        publish_iso, publish_label, chosen_utc = next_usa_publish_slot(taken_slots=taken)
+        if str(schedule_region).lower().startswith("in"):
+            publish_iso, publish_label, chosen_utc = next_india_publish_slot(taken_slots=taken)
+        else:
+            publish_iso, publish_label, chosen_utc = next_usa_publish_slot(taken_slots=taken)
         status_body["publishAt"] = publish_iso
-        print(f"⏰ Scheduling USA Short for: {publish_label} ({publish_iso})", flush=True)
+        print(f"⏰ Scheduling Short [{schedule_region.upper()}] for: {publish_label} ({publish_iso})", flush=True)
 
     media = MediaFileUpload(str(video_path), chunksize=8 * 1024 * 1024, resumable=True)
     req = youtube.videos().insert(

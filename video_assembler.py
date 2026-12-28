@@ -1,4 +1,4 @@
-"""Final 1080x1920 MP4 Assembler (Concatted 5s Clips + Piper Master Audio + Pop Captions)."""
+"""Final 1080x1920 MP4 Assembler (1.90x Mirrored Graded Clips + Smooth Transitions + Piper Audio + Pop Captions)."""
 
 from __future__ import annotations
 
@@ -9,9 +9,87 @@ from typing import List
 
 from config import FPS, OUT_H, OUT_W
 
+TRANSITIONS = ("fade", "smoothleft", "dissolve", "smoothright", "wipeleft", "circleopen")
+TRANS_DUR = 0.35
+
 
 def _ffmpeg_escape(path: Path) -> str:
     return path.resolve().as_posix().replace(":", r"\:")
+
+
+def _probe_duration(path: Path) -> float:
+    try:
+        out = subprocess.check_output(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                str(path),
+            ],
+            text=True,
+            timeout=15,
+        ).strip()
+        return max(0.0, float(out))
+    except Exception:
+        return 0.0
+
+
+def _build_xfade_base(clips: List[Path], durations: List[float], out_base: Path) -> Path:
+    """Stitch normalized clips with smooth cinematic xfade transitions (no audio)."""
+    if len(clips) == 1:
+        return clips[0]
+
+    # Limit direct xfade graph size to keep RAM/CPU clean on 4-core runners by chunking <= 12 clips
+    if len(clips) > 12:
+        chunks: List[Path] = []
+        td = out_base.parent
+        for ci in range(0, len(clips), 10):
+            sub_c = clips[ci : ci + 10]
+            sub_d = durations[ci : ci + 10]
+            if len(sub_c) == 1:
+                chunks.append(sub_c[0])
+            else:
+                cp = td / f"_xfchunk_{ci // 10}.mp4"
+                _build_xfade_base(sub_c, sub_d, cp)
+                chunks.append(cp)
+        chunk_durs = [_probe_duration(c) for c in chunks]
+        return _build_xfade_base(chunks, chunk_durs, out_base)
+
+    inputs: List[str] = []
+    for c in clips:
+        inputs.extend(["-i", str(c)])
+
+    # Ensure every clip is long enough for TRANS_DUR overlap
+    safe_t = min(TRANS_DUR, max(0.12, min(durations) * 0.25))
+    parts: List[str] = []
+    prev_label = "0:v"
+    running_dur = durations[0]
+    for i in range(1, len(clips)):
+        tr = TRANSITIONS[(i - 1) % len(TRANSITIONS)]
+        offset = max(0.05, running_dur - safe_t)
+        out_label = f"vxf{i}"
+        parts.append(
+            f"[{prev_label}][{i}:v]xfade=transition={tr}:duration={safe_t:.3f}:offset={offset:.3f}[{out_label}]"
+        )
+        prev_label = out_label
+        running_dur = offset + durations[i]
+
+    flt = ";".join(parts)
+    cmd = [
+        "ffmpeg", "-y",
+        *inputs,
+        "-filter_complex", flt,
+        "-map", f"[{prev_label}]",
+        "-an",
+        "-r", str(FPS),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+        "-pix_fmt", "yuv420p",
+        str(out_base),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0 or not out_base.exists():
+        raise RuntimeError(f"xfade build failed: {(proc.stderr or '')[-800:]}")
+    return out_base
 
 
 def assemble_final_short(
@@ -22,23 +100,39 @@ def assemble_final_short(
     output_mp4: Path,
     duration_sec: float,
 ) -> Path:
-    """Join all 5s 1080x1920 clips seamlessly, burn Pop-on ASS captions, and mux Piper audio."""
+    """Join 1.90x mirrored/graded clips with smooth xfade transitions, burn ASS captions, and mux untouched Piper audio."""
     if not clips_5s:
         raise ValueError("clips_5s cannot be empty")
     output_mp4 = Path(output_mp4)
     output_mp4.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="usa_concat_") as td:
-        concat_txt = Path(td) / "clips.txt"
-        lines = [f"file '{p.resolve().as_posix()}'" for p in clips_5s]
-        concat_txt.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        td_path = Path(td)
+        durs = [_probe_duration(p) for p in clips_5s]
+        use_xfade = len(clips_5s) >= 2 and all(d >= 0.8 for d in durs)
+
+        base_vid: Path | None = None
+        if use_xfade:
+            try:
+                base_vid = _build_xfade_base(clips_5s, durs, td_path / "_xfade_base.mp4")
+            except Exception as exc:
+                print(f"⚠️ xfade fallback to clean concat ({str(exc)[:120]})", flush=True)
+                base_vid = None
 
         ass_esc = _ffmpeg_escape(ass_path)
         fonts_esc = _ffmpeg_escape(fonts_dir)
 
+        if base_vid is not None and base_vid.exists():
+            cmd_in = ["-i", str(base_vid)]
+        else:
+            concat_txt = td_path / "clips.txt"
+            lines = [f"file '{p.resolve().as_posix()}'" for p in clips_5s]
+            concat_txt.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            cmd_in = ["-f", "concat", "-safe", "0", "-i", str(concat_txt)]
+
         cmd = [
             "ffmpeg", "-y",
-            "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+            *cmd_in,
             "-i", str(audio_path),
             "-vf", f"ass='{ass_esc}':fontsdir='{fonts_esc}',fps={FPS},format=yuv420p",
             "-map", "0:v:0",

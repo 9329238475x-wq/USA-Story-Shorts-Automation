@@ -1,10 +1,10 @@
 """
-Satisfying Background Clip Harvester (Full 30s+ YouTube Clips @ 1.70x Speed — 0 API Clips)
-=========================================================================================
+Satisfying Background Clip Harvester (Full YouTube Clips @ 1.90x Speed — 0 API Clips)
+====================================================================================
 - Uses ONLY YouTube videos from channels/satisfying_channels.json (0 Pexels/Pixabay API clips).
-- Filters strictly for source clips with duration >= 30.0s (and <= 185s).
-- Uses the FULL YouTube clip sped up to 1.70x (setpts=PTS/1.70) normalized to 1080x1920@30fps muted.
-- Tracks channels/clip_history.json so background clips do not repeat across videos.
+- Filters strictly for source clips with duration >= 5.0s (preferring >= 30s, <= 185s).
+- Uses the FULL YouTube clip sped up to 1.90x (setpts=PTS/1.90) + mirror + color grade + vignette + unsharp, 1080x1920@30fps muted.
+- Tracks channels/clip_history.json so background clips do not repeat across videos or layers.
 """
 
 from __future__ import annotations
@@ -91,11 +91,24 @@ def _parse_iso_duration(iso_str: str) -> float:
 
 
 def _ytdlp_env_args() -> List[str]:
-    """Attach optional WARP/SOCKS proxy and JS runtime args for cloud/Kaggle yt-dlp resilience."""
+    """Attach WARP/SOCKS proxy, bgutil PO-Token, fresh cookies, and JS runtime args."""
     args: List[str] = []
     proxy = (os.environ.get("WARP_SOCKS_PROXY") or os.environ.get("YTDLP_PROXY") or "").strip()
     if proxy:
         args.extend(["--proxy", proxy])
+    # Fresh Netscape cookies from GitHub Actions secret YT_COOKIES_TXT
+    env_ck = os.environ.get("YT_COOKIES_TXT", "").strip()
+    if env_ck and len(env_ck) > 100:
+        ck_path = Path("/tmp/usa_yt_cookies.txt")
+        if not ck_path.exists() or ck_path.stat().st_size < 100:
+            ck_path.write_text(env_ck + "\n", encoding="utf-8")
+        args.extend(["--cookies", str(ck_path)])
+    # Optional local bgutil PO-Token server on 127.0.0.1:4416
+    try:
+        with socket.create_connection(("127.0.0.1", 4416), timeout=0.5):
+            args.extend(["--extractor-args", "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"])
+    except OSError:
+        pass
     deno = shutil.which("deno")
     node = shutil.which("node")
     if deno:
@@ -233,18 +246,24 @@ def _normalize_full_clip_speed(
     speed: float = CLIP_SPEED,
 ) -> float:
     """
-    Validate full source YouTube clip is >= 30s (and <= 185s), strip audio,
-    scale/crop cleanly to 1080x1920@30fps, and speed up full clip to speed (1.70x).
-    Returns actual rendered output duration in seconds (0.0 if rejected/failed).
+    Speed up full YT clip to 1.90x (VIDEO ONLY), mirror (hflip), apply cinematic
+    color grading + subtle vignette & crispness, strip audio, scale to 1080x1920@30fps.
     """
     src_dur = _probe_duration(src_mp4)
     if src_dur < min_source_sec or src_dur > max_source_sec + 5.0:
         return 0.0
 
+    # 1.90x speed + horizontal mirror + rich cinematic storytelling color grade + sharpness + vignette
     vf = (
         f"setpts=PTS/{speed:.4f},"
+        f"hflip,"
         f"scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,"
-        f"crop={OUT_W}:{OUT_H},fps={FPS},eq=contrast=1.03:saturation=1.06,setsar=1"
+        f"crop={OUT_W}:{OUT_H},fps={FPS},"
+        f"eq=contrast=1.09:saturation=1.18:brightness=-0.02:gamma=0.97,"
+        f"colorbalance=rs=0.03:gs=-0.01:bs=-0.03:rm=0.02:bm=-0.02,"
+        f"unsharp=5:5:0.45:5:5:0.0,"
+        f"vignette=PI/4.5,"
+        f"setsar=1"
     )
     cmd = [
         "ffmpeg", "-y",
@@ -342,17 +361,18 @@ def harvest_youtube_clips(
     min_source_sec: float = MIN_SOURCE_CLIP_SEC,
     speed: float = CLIP_SPEED,
     max_workers: int = 4,
+    exclude_clip_ids: Optional[set[str]] = None,
 ) -> List[Tuple[Path, float, str]]:
     """
     Strictly YouTube-only (0 API clips from Pexels/Pixabay):
-    Downloads FULL 30s+ satisfying YouTube videos across active channels, speeds each to 1.70x,
-    and returns [(clip_path, out_dur_sec, video_id), ...] covering >= total_duration_sec.
+    Downloads FULL satisfying YouTube videos across active channels, speeds each to 1.90x
+    (mirrored + color graded + vignette), and excludes clips already used across layers.
     """
     if ALLOW_API_CLIPS:
         raise RuntimeError("ALLOW_API_CLIPS must stay False per user rule (YouTube-only clips).")
 
     work_dir = Path(work_dir)
-    clips_dir = work_dir / "clips_full_170x"
+    clips_dir = work_dir / "clips_full_190x"
     clips_dir.mkdir(parents=True, exist_ok=True)
 
     channels = load_satisfying_channels(approved_only=True)
@@ -361,6 +381,8 @@ def harvest_youtube_clips(
 
     history = load_clip_history()
     used_ids: set[str] = set(history.get("used_clip_ids", []))
+    if exclude_clip_ids:
+        used_ids.update(exclude_clip_ids)
     random.shuffle(channels)
 
     per_ch_pools: List[List[Tuple[str, Dict[str, Any]]]] = []

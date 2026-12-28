@@ -27,20 +27,27 @@ GMAIL_CONFIG_FILE = BASE_DIR / "gmail_config.json"
 PARENT_GMAIL_CONFIG_FILE = BASE_DIR.parent / "gmail_config.json"
 TOKEN_FILE = BASE_DIR / "token.json"
 
-GEMINI_VIDEO_MODEL = "gemini-3.8-flash"
+GEMINI_VIDEO_MODEL = "gemini-2.5-flash"
 GEMINI_GENERATE_URL_TPL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
-# Video rendering specs (matching 2:40-2:55 viral 3-minute 9:16 Shorts)
+# Video rendering specs (2:40-2:55 viral 3-minute 9:16 Shorts)
 OUT_W = 1080
 OUT_H = 1920
 FPS = 30
 MIN_SOURCE_CLIP_SEC = 5.0
 PREFERRED_CLIP_SEC = 30.0
 MAX_SOURCE_CLIP_SEC = 185.0
-CLIP_SPEED = 1.70
+CLIP_SPEED = 1.90  # Video clips ONLY (Piper TTS narration audio untouched!)
 ALLOW_API_CLIPS = False
 TARGET_MIN_SEC = 160.0
 TARGET_MAX_SEC = 178.0
+
+# Dual-Layer Channel Schedule Slots
+INDIA_STANDARD_SLOTS = ((12, 30), (20, 0))  # 12:30 PM IST & 08:00 PM IST
+USA_STANDARD_SLOTS = ((9, 0), (18, 0))      # 09:00 AM ET & 06:00 PM ET
+TOKEN_HI_ENV = "YOUTUBE_TOKEN_HI_JSON"
+TOKEN_EN_ENV = "YOUTUBE_TOKEN_EN_JSON"
+DEFAULT_TOKEN_ENV = "YOUTUBE_TOKEN_JSON"
 
 # Offline Kaggle OmniVoice & Wheels Configuration
 OMNIVOICE_DATASET_SLUG = "sonuji12345/tts-offline-models"
