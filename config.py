@@ -59,7 +59,118 @@ OMNIVOICE_INSTRUCT: Dict[str, str] = {
     "hi": "male, young adult, moderate pitch",
     "en": "male, young adult, american accent, moderate pitch",
 }
-DEFAULT_TTS_BACKEND = os.environ.get("USA_TTS_BACKEND", "piper").strip().lower() or "piper"
+DEFAULT_TTS_BACKEND = os.environ.get("USA_TTS_BACKEND", "chatterbox").strip().lower() or "chatterbox"
+
+# Chatterbox Multilingual v2 Voice-Cloning Config (hi + en)
+CHATTERBOX_T3_MODEL = os.environ.get("CHATTERBOX_T3_MODEL", "v2").strip().lower() or "v2"
+CHATTERBOX_EXAGGERATION = float(os.environ.get("CHATTERBOX_EXAGGERATION") or "0.58")
+CHATTERBOX_CFG_WEIGHT = float(os.environ.get("CHATTERBOX_CFG_WEIGHT") or "0.45")
+CHATTERBOX_TEMPERATURE = float(os.environ.get("CHATTERBOX_TEMPERATURE") or "0.78")
+CHATTERBOX_REPETITION_PENALTY = float(os.environ.get("CHATTERBOX_REPETITION_PENALTY") or "1.2")
+CHATTERBOX_MAX_REF_SEC = float(os.environ.get("CHATTERBOX_MAX_REF_SEC") or "20.0")
+
+# Optional clone voice reference sources (GitHub Secrets stay private even on PUBLIC repo!)
+CLONE_VOICE_ENV_B64 = {
+    "hi": ("CLONE_VOICE_HI_B64", "CLONE_VOICE_B64"),
+    "en": ("CLONE_VOICE_EN_B64", "CLONE_VOICE_B64"),
+}
+CLONE_VOICE_ENV_URL = {
+    "hi": ("CLONE_VOICE_HI_URL", "CLONE_VOICE_URL"),
+    "en": ("CLONE_VOICE_EN_URL", "CLONE_VOICE_URL"),
+}
+
+
+def resolve_clone_voice_ref(norm_lang: str) -> Path | None:
+    """
+    Locate & normalize the user's clone reference voice to clean mono 24kHz WAV.
+    Priority:
+      1) Private env secret CLONE_VOICE_{HI|EN}_B64 or CLONE_VOICE_B64
+      2) Direct URL env CLONE_VOICE_{HI|EN}_URL or CLONE_VOICE_URL
+      3) Local file voices/clone_ref_{hi|en}.{wav,mp3,m4a,ogg,flac,webm} or voices/clone_ref.*
+    Returns clean WAV Path or None if not provided yet.
+    """
+    import base64
+    import subprocess
+    import requests
+
+    lk = "en" if str(norm_lang).lower().startswith("en") else "hi"
+    out_dir = Path("/tmp/chatterbox_refs")
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        out_dir = BASE_DIR / "voices" / "_prepared"
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+    clean_wav = out_dir / f"clone_ref_{lk}_24k.wav"
+    if clean_wav.exists() and clean_wav.stat().st_size > 16_000:
+        return clean_wav
+
+    raw_src: Path | None = None
+
+    # 1) Base64 private secret
+    for env_name in CLONE_VOICE_ENV_B64[lk]:
+        b64 = os.environ.get(env_name, "").strip()
+        if b64:
+            blob = base64.b64decode("".join(b64.split()))
+            if len(blob) > 1000:
+                raw_src = out_dir / f"raw_{lk}_secret.bin"
+                raw_src.write_bytes(blob)
+                break
+
+    # 2) Direct download URL
+    if raw_src is None:
+        for env_name in CLONE_VOICE_ENV_URL[lk]:
+            url = os.environ.get(env_name, "").strip()
+            if url.startswith(("http://", "https://")):
+                r = requests.get(url, timeout=60)
+                r.raise_for_status()
+                if len(r.content) > 1000:
+                    raw_src = out_dir / f"raw_{lk}_url.bin"
+                    raw_src.write_bytes(r.content)
+                    break
+
+    # 3) Local file inside voices/
+    if raw_src is None:
+        stems = (f"clone_ref_{lk}", "clone_ref")
+        exts = (".wav", ".mp3", ".m4a", ".ogg", ".flac", ".webm")
+        for stem in stems:
+            for ext in exts:
+                cand = LOCAL_VOICES_DIR / f"{stem}{ext}"
+                if cand.exists() and cand.stat().st_size > 1000:
+                    raw_src = cand
+                    break
+            if raw_src is not None:
+                break
+
+    if raw_src is None:
+        return None
+
+    # Normalize cleanly to mono 24kHz PCM WAV (ideal for Chatterbox Multilingual v2 speaker encoder)
+    ff = subprocess.run(
+        [
+            "ffmpeg", "-y", "-i", str(raw_src),
+            "-t", f"{CHATTERBOX_MAX_REF_SEC:.1f}",
+            "-af", "silenceremove=start_periods=1:start_threshold=-40dB,highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=7",
+            "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le",
+            str(clean_wav),
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    if ff.returncode != 0 or not clean_wav.exists() or clean_wav.stat().st_size < 16_000:
+        # Simpler fallback without silenceremove in case clip is short/quiet
+        ff2 = subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", str(raw_src),
+                "-t", f"{CHATTERBOX_MAX_REF_SEC:.1f}",
+                "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le",
+                str(clean_wav),
+            ],
+            capture_output=True, text=True, check=False,
+        )
+        if ff2.returncode != 0 or not clean_wav.exists() or clean_wav.stat().st_size < 8_000:
+            clean_wav.unlink(missing_ok=True)
+            return None
+    return clean_wav
 
 # Piper TTS & Whisper paths (local PC install + portable fallback)
 DEFAULT_PIPER_PYTHON = Path(r"C:\Video Edit\.venv\Scripts\python.exe")

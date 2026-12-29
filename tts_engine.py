@@ -14,6 +14,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from config import (
+    CHATTERBOX_CFG_WEIGHT,
+    CHATTERBOX_EXAGGERATION,
+    CHATTERBOX_REPETITION_PENALTY,
+    CHATTERBOX_T3_MODEL,
+    CHATTERBOX_TEMPERATURE,
     DEFAULT_TTS_BACKEND,
     OMNIVOICE_CPU_BATCH,
     OMNIVOICE_CPU_NUM_STEP,
@@ -22,6 +27,7 @@ from config import (
     OUT_W,
     TARGET_MAX_SEC,
     ensure_piper_voice,
+    resolve_clone_voice_ref,
     resolve_font_path,
     resolve_piper_python,
     stage_omnivoice_fast_dir,
@@ -29,6 +35,7 @@ from config import (
 from story_generator import StoryLine
 
 _OMNIVOICE_CACHE: Dict[str, Any] = {}
+_CHATTERBOX_CACHE: Dict[str, Any] = {}
 
 # Clean in-process Piper worker executed via resolve_piper_python() so it works from any shell/venv
 _PIPER_WORKER_CODE = r"""
@@ -222,11 +229,156 @@ def build_pop_captions_ass(
 
 
 def resolve_tts_backend(backend: Optional[str] = None) -> str:
-    """Resolve TTS engine: Piper Male TTS is the default across local & Kaggle."""
-    choice = (backend or DEFAULT_TTS_BACKEND or "piper").strip().lower()
+    """Resolve TTS engine: Chatterbox Multilingual v2 (voice cloning) is the default; Piper fallback supported."""
+    choice = (backend or DEFAULT_TTS_BACKEND or "chatterbox").strip().lower()
+    if choice in ("chatterbox", "chatterbox-v2", "chatterbox_v2", "cb", "auto"):
+        return "chatterbox"
     if choice in ("omnivoice", "omni"):
         return "omnivoice"
     return "piper"
+
+
+def _load_chatterbox_v2_cached() -> Tuple[Any, int, str]:
+    """Load ChatterboxMultilingualTTS (t3_model='v2') once per run and cache in memory."""
+    import torch
+    from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+
+    cached = _CHATTERBOX_CACHE.get("instance")
+    if cached is not None:
+        return cached, int(_CHATTERBOX_CACHE["sr"]), str(_CHATTERBOX_CACHE["device"])
+
+    cpu_threads = max(1, os.cpu_count() or 4)
+    os.environ.setdefault("OMP_NUM_THREADS", str(cpu_threads))
+    os.environ.setdefault("MKL_NUM_THREADS", str(cpu_threads))
+
+    use_cuda = torch.cuda.is_available()
+    device = "cuda" if use_cuda else "cpu"
+    if not use_cuda:
+        torch.set_num_threads(cpu_threads)
+
+    t0 = time.time()
+    print(f"Loading Chatterbox Multilingual TTS (t3_model={CHATTERBOX_T3_MODEL}) on {device} (threads={cpu_threads})...", flush=True)
+    try:
+        model = ChatterboxMultilingualTTS.from_pretrained(device=device, t3_model=CHATTERBOX_T3_MODEL)
+    except TypeError:
+        # Older PyPI chatterbox-tts defaults directly to t3_mtl23ls_v2.safetensors
+        model = ChatterboxMultilingualTTS.from_pretrained(device=device)
+
+    sr = int(getattr(model, "sr", 24000))
+    _CHATTERBOX_CACHE["instance"] = model
+    _CHATTERBOX_CACHE["sr"] = sr
+    _CHATTERBOX_CACHE["device"] = device
+    _CHATTERBOX_CACHE["prepared_ref"] = None
+    print(f"✓ Chatterbox v2 ready in {time.time() - t0:.1f}s (sr={sr}Hz, device={device})", flush=True)
+    return model, sr, device
+
+
+def _synthesize_with_chatterbox_v2(
+    lines: List[StoryLine],
+    norm_lang: str,
+    raw_wav: Path,
+    timings_json: Path,
+) -> Dict[str, Any]:
+    """
+    Synthesize all story lines via Chatterbox Multilingual v2 with cached zero-shot voice cloning.
+    Supports both Hindi ('hi') and English ('en'), keeps narration speed natural & untouched,
+    and writes exact line timings for locked 1-2 word Pop-on ASS captions.
+    """
+    model, sr, device = _load_chatterbox_v2_cached()
+    ref_wav = resolve_clone_voice_ref(norm_lang)
+
+    if ref_wav is not None:
+        ref_key = f"{ref_wav}:{CHATTERBOX_EXAGGERATION:.2f}"
+        if _CHATTERBOX_CACHE.get("prepared_ref") != ref_key:
+            print(f"🎙️ Preparing Chatterbox v2 clone voice conditionals ({norm_lang.upper()}): {ref_wav.name}", flush=True)
+            model.prepare_conditionals(str(ref_wav), exaggeration=CHATTERBOX_EXAGGERATION)
+            _CHATTERBOX_CACHE["prepared_ref"] = ref_key
+        clone_mode = f"CLONED ({ref_wav.name})"
+    else:
+        # Ensure we don't accidentally keep a previous layer's clone voice conditionals
+        if _CHATTERBOX_CACHE.get("prepared_ref") is not None:
+            try:
+                model.conds = None
+            except Exception:
+                pass
+            _CHATTERBOX_CACHE["prepared_ref"] = None
+        print(
+            f"ℹ️ No clone reference voice found for [{norm_lang.upper()}] "
+            "(set CLONE_VOICE_B64 / CLONE_VOICE_{HI|EN}_B64 or voices/clone_ref.wav) — using Chatterbox v2 default voice.",
+            flush=True,
+        )
+        clone_mode = "DEFAULT"
+
+    valid_lines = [ln for ln in lines if str(ln.voice or "").strip()]
+    if not valid_lines:
+        raise RuntimeError("No non-empty story lines provided for Chatterbox v2 synthesis.")
+
+    gap_samples = int(sr * 0.06)
+    gap_bytes = b"\x00\x00" * gap_samples
+    all_pcm = bytearray()
+    timings: List[Dict[str, Any]] = []
+    cursor_samples = 0
+    t_start = time.time()
+
+    print(
+        f"🎙️ Chatterbox v2 [{norm_lang.upper()} | {clone_mode} | device={device}]: "
+        f"synthesizing {len(valid_lines)} lines (exag={CHATTERBOX_EXAGGERATION}, cfg={CHATTERBOX_CFG_WEIGHT}, temp={CHATTERBOX_TEMPERATURE})...",
+        flush=True,
+    )
+
+    for idx, ln in enumerate(valid_lines):
+        txt = ln.voice.strip()
+        wav_tensor = model.generate(
+            text=txt,
+            language_id=norm_lang,
+            exaggeration=CHATTERBOX_EXAGGERATION,
+            cfg_weight=CHATTERBOX_CFG_WEIGHT,
+            temperature=CHATTERBOX_TEMPERATURE,
+            repetition_penalty=CHATTERBOX_REPETITION_PENALTY,
+        )
+        wav = _trim_silence_float(_extract_wav_array(wav_tensor), sr=sr)
+        if wav.size == 0:
+            continue
+        pcm_bytes = _float_to_pcm16_bytes(wav)
+        n_samples = len(pcm_bytes) // 2
+        t0 = cursor_samples / sr
+        t1 = (cursor_samples + n_samples) / sr
+        timings.append({
+            "index": len(timings),
+            "caption": ln.caption,
+            "start": t0,
+            "end": t1,
+        })
+        all_pcm.extend(pcm_bytes)
+        cursor_samples += n_samples
+        if idx < len(valid_lines) - 1:
+            all_pcm.extend(gap_bytes)
+            cursor_samples += gap_samples
+        if (idx + 1) % 5 == 0 or (idx + 1) == len(valid_lines):
+            print(
+                f"  [Chatterbox v2 {norm_lang.upper()}] {idx + 1}/{len(valid_lines)} lines "
+                f"({time.time() - t_start:.1f}s elapsed | audio={cursor_samples / sr:.1f}s)",
+                flush=True,
+            )
+
+    if not timings:
+        raise RuntimeError("Chatterbox v2 produced empty audio.")
+
+    raw_wav.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(raw_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(bytes(all_pcm))
+
+    meta_out = {
+        "sample_rate": sr,
+        "duration_sec": cursor_samples / sr,
+        "timings": timings,
+        "clone_mode": clone_mode,
+    }
+    timings_json.write_text(json.dumps(meta_out, ensure_ascii=False), encoding="utf-8")
+    return meta_out
 
 
 def _trim_silence_float(wav: Any, sr: int, thresh: float = 0.008, pad_ms: int = 35) -> Any:
@@ -447,7 +599,42 @@ def synthesize_story_audio_and_captions(
     timings_json = out_dir / "timings.json"
     ass_path = out_dir / "captions.ass"
 
-    if chosen_backend == "omnivoice":
+    if chosen_backend == "chatterbox":
+        try:
+            meta = _synthesize_with_chatterbox_v2(
+                lines=lines,
+                norm_lang=norm_lang,
+                raw_wav=raw_wav,
+                timings_json=timings_json,
+            )
+        except Exception as cb_exc:
+            print(f"⚠️ Chatterbox v2 failed ({cb_exc}) — falling back to Piper Male TTS so upload never drops!", flush=True)
+            chosen_backend = "piper"
+            model_path = ensure_piper_voice(norm_lang)
+            scale = length_scale if length_scale is not None else (0.85 if norm_lang == "hi" else 0.95)
+            piper_py = resolve_piper_python()
+            job_payload = {
+                "model_path": str(model_path),
+                "length_scale": scale,
+                "gap_sec": 0.055,
+                "lines": [{"voice": l.voice, "caption": l.caption} for l in lines],
+                "out_wav": str(raw_wav),
+                "out_json": str(timings_json),
+            }
+            with tempfile.TemporaryDirectory(prefix="piper_job_") as td:
+                td_p = Path(td)
+                job_file = td_p / "job.json"
+                worker_file = td_p / "worker.py"
+                job_file.write_text(json.dumps(job_payload, ensure_ascii=False), encoding="utf-8")
+                worker_file.write_text(_PIPER_WORKER_CODE, encoding="utf-8")
+                proc = subprocess.run(
+                    [str(piper_py), str(worker_file), str(job_file)],
+                    capture_output=True, text=True, check=False,
+                )
+                if proc.returncode != 0:
+                    raise RuntimeError(f"Piper fallback failed:\n{proc.stderr[-1200:]}")
+            meta = json.loads(timings_json.read_text(encoding="utf-8"))
+    elif chosen_backend == "omnivoice":
         meta = _synthesize_with_omnivoice(
             lines=lines,
             norm_lang=norm_lang,

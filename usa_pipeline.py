@@ -103,9 +103,9 @@ def run_usa_pipeline(
             backend=tts_backend,
         )
         audio_dur = float(tts_res["duration_sec"])
-        used_backend = str(tts_res.get("backend") or tts_backend or "piper").upper()
+        used_backend = str(tts_res.get("backend") or tts_backend or "chatterbox").upper()
         print(
-            f"✓ {used_backend} Male TTS (audio untouched) + ASS ready: duration={audio_dur:.2f}s (lines={tts_res['line_count']})",
+            f"✓ {used_backend} TTS (audio speed untouched) + ASS ready: duration={audio_dur:.2f}s (lines={tts_res['line_count']})",
             flush=True,
         )
 
@@ -201,7 +201,7 @@ def run_usa_batch(
     count: int = 2,
     niche: str | None = None,
     keep_work: bool = False,
-    tts_backend: str | None = "piper",
+    tts_backend: str | None = "chatterbox",
     privacy: str = "scheduled",
 ) -> list[dict]:
     """
@@ -278,7 +278,7 @@ def main() -> None:
     parser.add_argument("--count", type=int, default=2, help="Videos per layer (default 2 -> 4 total in dual mode)")
     parser.add_argument("--privacy", choices=["none", "scheduled", "public", "unlisted", "private"], default="scheduled")
     parser.add_argument("--niche", type=str, default=None, help="Optional single-layer topic niche override")
-    parser.add_argument("--tts", choices=["piper", "auto", "omnivoice"], default="piper")
+    parser.add_argument("--tts", choices=["chatterbox", "piper", "auto", "omnivoice"], default="chatterbox")
     parser.add_argument("--keep-work", action="store_true")
     args = parser.parse_args()
     run_usa_batch(
